@@ -161,6 +161,10 @@ export function measure(m: Markup, sc: Scale): Measure | null {
       const b = bbox(m.pts), a = b.w * b.h / (k * k);
       return { area: a, perimeter: 2 * (b.w + b.h) / k, text: fmtArea(a, u) };
     }
+    case 'circle': { // pts = [centre, a point on the edge]
+      if (m.pts.length < 2) return null; const r = dist(m.pts[0], m.pts[1]) / k;
+      return { area: Math.PI * r * r, perimeter: 2 * Math.PI * r, text: fmtArea(Math.PI * r * r, u) };
+    }
     case 'ellipse': { const b = bbox(m.pts), a = Math.PI * b.w * b.h / 4 / (k * k); return { area: a, text: fmtArea(a, u) }; }
   }
   return null;

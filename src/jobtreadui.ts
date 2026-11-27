@@ -35,9 +35,11 @@ function render() {
   let h = `<h4>JobTread</h4><div class="f"><label>Signed in</label><span>${esc(ui.me.user)}</span></div>
     <div class="f"><label>Company</label><select data-jt="org">${orgs.map(o => `<option value="${o.id}"${o.id === ui.orgId ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></div>${note}`;
   if (state.pdf && link) h += `<h4>This document's job</h4><div class="kv"><b>${esc(link.jobName)}</b>Job ${esc(link.jobNumber)}</div>
-    <div class="jt-acts"><button data-jt="send-pdf">Send marked-up PDF to the job's files…</button><button data-jt="send-report">Send markup report to the job's files…</button>
+    <div class="kv">Save (⌘S) goes to <b style="font-size:13px">${savesToJob(link) ? `JobTread${link.saveName ? ': ' + esc(link.saveName) + (link.saveFolder ? ' in ' + esc(link.saveFolder) : '') : ''}` : 'this computer'}</b>${savesToJob(link) && link.saveName ? (link.savePolicy === 'versions' ? 'Every save is kept as a new version.' : 'Each save replaces the previous Bellbeam save.') : ''}
+      <div class="row" style="margin-top:6px;flex-wrap:wrap"><button data-jt="save-jt" class="primary">${savesToJob(link) && link.saveName ? 'Save to JobTread now' : 'Save to JobTread…'}</button>${savesToJob(link) && link.saveName ? '<button data-jt="save-opts">Options…</button>' : ''}${savesToJob(link) ? '<button data-jt="save-local">Save to this computer instead</button>' : ''}</div></div>
+    <div class="jt-acts"><button data-jt="send-pdf">Send a one-off copy to the job's files…</button><button data-jt="send-report">Send markup report to the job's files…</button>
     <button data-jt="send-budget">Add takeoff to the job budget…</button><button data-jt="send-todos">Create to-dos from markups…</button><button data-jt="unlink" class="ghost">Unlink this document</button></div>
-    <p class="muted">Each of these adds something new to the job. Bellbeam never changes or deletes anything already in JobTread.</p>`;
+    <p class="muted">Each of these adds something new to the job. Bellbeam never changes anything already in JobTread, and the only thing it ever removes is its own previous save of this drawing, when you have chosen to replace it.</p>`;
   h += `<h4>${link && state.pdf ? 'Open another drawing' : 'Jobs'}</h4><input type="search" data-jt="search" placeholder="Search jobs by name, number or customer" value="${esc(ui.search)}" style="width:100%;margin-bottom:6px"/>`;
   if (ui.job) {
     h += `<div class="kv"><b>${esc(ui.job.name)}</b>Job ${esc(ui.job.number)}${ui.job.customer ? ' · ' + esc(ui.job.customer) : ''}</div>
@@ -77,10 +79,51 @@ async function openFile(id: string) {
   if (!f.url) { ui.error = 'JobTread did not provide a download link for that file.'; render(); return; }
   const bytes = await run(`Downloading ${f.name}…`, () => jt.download(f.url!)); if (!bytes) return;
   await ctx.load(bytes, f.name);
-  if (state.fileName === f.name && !state.jobtread) { state.jobtread = { orgId: ui.orgId, jobId: job.id, jobName: job.name, jobNumber: job.number, fileName: f.name }; emit('doc'); }
+  if (state.fileName === f.name) {
+    // A drawing Bellbeam saved to this job earlier carries its link: the file just opened is then the current save, and the next save supersedes it.
+    // Anything else is treated as an original and is never removed.
+    const own = state.jobtread && state.jobtread.jobId === job.id && !!state.jobtread.saveName;
+    state.jobtread = own ? { ...state.jobtread!, orgId: ui.orgId, saveTo: 'jobtread', savedFileId: f.id }
+      : { orgId: ui.orgId, jobId: job.id, jobName: job.name, jobNumber: job.number, fileName: f.name, saveTo: 'jobtread' };
+    state.dirty = false; emit('doc'); emit('tabs');
+  }
   render();
 }
 const base = () => state.fileName.replace(/\.pdf$/i, '');
+/** Does Save (⌘S) go to JobTread for this document? Yes when chosen, or by default for a drawing that has no file on this computer. */
+export const savesToJob = (link = state.jobtread) => !!link && (link.saveTo === 'jobtread' || (!state.filePath && link.saveTo !== 'local'));
+/**
+ * Save the open document into its JobTread job. JobTread cannot replace a file's contents, so each save uploads a new
+ * copy; with the "replace" choice the previous copy Bellbeam saved is removed afterwards, and only once the new one is safely up.
+ * The original drawing in JobTread is never touched. Returns true when the document was saved.
+ */
+export async function saveToJobtread(askOptions = false): Promise<boolean> {
+  const link = state.jobtread; if (!link || !state.pdf) return false;
+  if (!ui.me) { toast('Connect to JobTread in the JobTread tab to save this drawing to its job. Use Save As to keep a copy on this computer.', 7000); return false; }
+  let opts = link;
+  if (askOptions || !link.saveName) {
+    const b = base(), v = await askForm(`Save to ${link.jobName}`, [
+      { key: 'name', label: 'File name in JobTread', value: link.saveName || (/\(marked up/i.test(b) ? `${b}.pdf` : `${b} (marked up).pdf`) }, await folderField(),
+      { key: 'policy', label: 'When you save again', options: link.savePolicy === 'versions' ? ['Keep every save as a separate version', 'Replace my previous save (one current copy)'] : ['Replace my previous save (one current copy)', 'Keep every save as a separate version'] }], 'Save to JobTread');
+    if (!v) return false;
+    const name = /\.pdf$/i.test(v.name.trim()) ? v.name.trim() : (v.name.trim() || `${b} (marked up)`) + '.pdf';
+    opts = { ...link, saveTo: 'jobtread', saveName: name, saveFolder: v.folder.startsWith('(') ? undefined : v.folder, savePolicy: v.policy.startsWith('Keep') ? 'versions' : 'replace' };
+  }
+  const version = (opts.version || 0) + 1, prev = opts.savedFileId;
+  const name = opts.savePolicy === 'versions' && version > 1 ? opts.saveName!.replace(/(\.pdf)$/i, ` v${version}$1`) : opts.saveName!;
+  state.jobtread = { ...opts, saveTo: 'jobtread', version }; // set before building so the saved file carries its own settings
+  const f = await run(`Saving ${name} to JobTread…`, async () => jt.uploadToJob(opts.orgId, opts.jobId, name, await buildPdf(true), { folder: opts.saveFolder, description: `Marked up in Bellbeam by ${state.author}` }));
+  if (!f) { state.jobtread = link; render(); toast(`Not saved to JobTread: ${ui.error}`, 8000); return false; }
+  state.jobtread = { ...state.jobtread!, savedFileId: f.id };
+  state.dirty = false; emit('doc'); emit('tabs');
+  let note = '';
+  if (opts.savePolicy !== 'versions' && prev && prev !== f.id) {
+    try { await jt.deleteFile(prev); } catch (e) { note = ` The earlier copy could not be removed (${(e as Error).message}), so both are on the job.`; }
+  }
+  ui.files = []; render();
+  toast(`Saved to JobTread: ${f.name}.${note}`, note ? 9000 : 4000);
+  return true;
+}
 async function folderField() {
   if (!ui.folders.length && state.jobtread) { const r = await jt.jobFiles(state.jobtread.jobId).catch(() => null); if (r) ui.folders = r.folders; }
   return { key: 'folder', label: 'Folder in the job', options: ['(no folder)', ...ui.folders] };
@@ -169,6 +212,9 @@ export function initJobtread(c: Ctx) {
     if (a === 'back') { ui.job = null; ui.files = []; ui.error = ''; render(); }
     if (a === 'link' && ui.job && state.pdf) { state.jobtread = { orgId: ui.orgId, jobId: ui.job.id, jobName: ui.job.name, jobNumber: ui.job.number }; metaChanged(); render(); }
     if (a === 'unlink') { state.jobtread = null; metaChanged(); render(); }
+    if (a === 'save-jt') await saveToJobtread(false);
+    if (a === 'save-opts') await saveToJobtread(true);
+    if (a === 'save-local') { state.jobtread = { ...state.jobtread!, saveTo: 'local' }; metaChanged(); render(); toast('Save (⌘S) now saves this drawing to this computer'); }
     if (a === 'send-pdf') await sendPdf();
     if (a === 'send-report') await sendReport();
     if (a === 'send-budget') await sendBudget();

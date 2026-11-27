@@ -63,7 +63,7 @@ Pushes that do not change the version build the app but do not publish a release
 - Sheet index read from title blocks, with automatic hyperlinks between sheets that are saved as real PDF links
 
 **Markup**
-- Pen, highlighter, line, arrow, rectangle, ellipse, polygon, polyline, revision cloud, text, callout, note, eraser
+- Pen, highlighter, line, arrow, rectangle, ellipse, circle (always perfectly round, with diameter and circumference), polygon, polyline, revision cloud, text, callout, note, eraser; Shift makes a rectangle square or an ellipse round
 - 14 review stamps (Approved, Revise & Resubmit, For Construction, As-Built, …)
 - Custom stamps saved in the app: your own wording with an optional name/date line, or an image such as a logo, signature or seal
 - 317 searchable trade symbols in 17 categories
@@ -94,7 +94,8 @@ Pushes that do not change the version build the app but do not publish a release
 
 **JobTread**
 - Connect with a grant key; search jobs and open a job's PDF drawings in a tab linked to that job
-- Send the marked-up PDF or a markup report to the job's files
+- Save (⌘S) on a linked drawing saves the marked-up PDF into the job's files
+- Send a one-off copy or a markup report to the job's files
 - Add takeoff quantities to the job budget as a new group, mapped to your JobTread units, cost code and cost type
 - Create JobTread to-dos from markups (punch items, RFIs, review comments), without duplicates
 
@@ -104,7 +105,7 @@ Pushes that do not change the version build the app but do not publish a release
 
 **Collaboration and field**
 - Live sessions through a relay you host: shared PDF, markups, scales, costs and cursors
-- Field mode for iPad and iPhone in the browser: punch pins with trade, description, dictation and photos
+- Field mode (toolbar button, View menu or ⇧⌘M): a big-button touch layout for iPad and iPhone in the browser, and for the Mac app; punch pins with trade, description, dictation and photos
 
 **Files and updates**
 - Saved PDFs show markups in any viewer and stay editable in Bellbeam; flattened export
@@ -149,16 +150,23 @@ Bellbeam connects to [JobTread](https://www.jobtread.com) through JobTread's API
 
 ![JobTread tab](docs/jobtread.png)
 
-With a linked document you can:
+**Saving to the job.** On a linked drawing, **Save (⌘S)** saves into the job's files instead of to your Mac. This is the default for drawings opened from JobTread; for a drawing opened from disk, click **Save to JobTread…** in the JobTread tab once. The first save asks for the file name, the folder, and what later saves should do:
+
+- **Replace my previous save** keeps one current marked-up copy on the job. JobTread cannot overwrite a file's contents, so Bellbeam uploads the new copy and then removes the copy it saved before.
+- **Keep every save as a separate version** adds `v2`, `v3`, … and removes nothing.
+
+After that, ⌘S saves without asking. The saved copy keeps its markups editable when you open it from JobTread again. The original drawing is never changed or removed, and **Save As** always makes a copy on your Mac. If you would rather ⌘S saved locally for a linked drawing, click **Save to this computer instead**.
+
+With a linked document you can also:
 
 | Action | What it creates in JobTread |
 |---|---|
-| Send marked-up PDF | A new file on the job, in the folder you choose. Editable (markups stay editable in Bellbeam) or flattened |
+| Send a one-off copy | A new file on the job, in the folder you choose. Editable (markups stay editable in Bellbeam) or flattened |
 | Send markup report | A new PDF report file on the job, built from the markups currently shown in the Markups list |
 | Add takeoff to the job budget | One new budget group containing an item per takeoff subject you tick, with quantity, unit, unit cost, cost code and cost type. Only measured and counted items are ticked by default |
 | Create to-dos from markups | One to-do per listed markup, with the sheet, text, status and comments in its description. Markups remember their to-do, so sending again does not duplicate |
 
-Every action shows what it will create and asks before sending. Bellbeam only adds to JobTread: it never edits or deletes existing files, budget items or tasks. If a budget group or to-do is not what you wanted, remove it in JobTread. What you can do depends on the permissions of the grant's user in JobTread.
+Every action shows what it will create and asks before sending. Bellbeam only adds to JobTread: it never edits existing files, budget items or tasks, and the only thing it ever removes is its own previous save of a drawing when you chose "Replace my previous save". If a budget group or to-do is not what you wanted, remove it in JobTread. What you can do depends on the permissions of the grant's user in JobTread.
 
 ### Claude Desktop
 
@@ -205,7 +213,7 @@ test/          end-to-end smoke test
 - No OCR, so text search, sheet links and spec reading need PDFs with real text; scanned sheets only work through Claude looking at the image.
 - Find similar and revision compare work on pixels. Symbols at odd angles or scales are missed, and revisions must be the same sheet size and not shifted.
 - Reordering, rotating, inserting or deleting pages cannot be undone with ⌘Z, works one page at a time, and clears sheet links (run Link sheets again). Documents are locked to one tab while a live session is running.
-- JobTread: one-way sends only. Changes made in JobTread do not flow back into Bellbeam, to-dos are not assigned to anyone, job search may be case-sensitive, and only the 100 newest PDFs of a job are listed. Daily logs, time entries and documents (estimates, invoices) are not covered.
+- JobTread: saves and sends go one way. Changes made in JobTread do not flow back into Bellbeam, to-dos are not assigned to anyone, job search may be case-sensitive, and only the 100 newest PDFs of a job are listed. Daily logs, time entries and documents (estimates, invoices) are not covered.
 - The session relay has no accounts or access control; run it on a trusted network.
 - Field mode is a web app, not a native iOS app; there is no background sync while offline, only on-device autosave.
 - Custom stamps and preferences are stored per computer and do not sync.

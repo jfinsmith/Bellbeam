@@ -16,6 +16,7 @@ export const Q = {
   uploadRequest: (orgId: string, size: number, type = 'application/pdf') => ({ createUploadRequest: { $: { organizationId: orgId, size, type }, createdUploadRequest: { id: {}, url: {}, method: {}, headers: {} } } }),
   createFile: (jobId: string, name: string, uploadRequestId: string, folder?: string, description?: string) => ({ createFile: {
     $: { targetId: jobId, targetType: 'job', name, uploadRequestId, ...(folder ? { folder } : {}), ...(description ? { description } : {}) }, createdFile: { id: {}, name: {}, folder: {} } } }),
+  deleteFile: (id: string) => ({ deleteFile: { $: { id } } }),
   budgetGroup: (jobId: string, name: string, description: string, lines: JtBudgetLine[]) => ({ createCostGroup: {
     $: { jobId, name, description, lineItems: lines.map(l => ({ _type: 'costItem', name: l.name.slice(0, 250), quantity: l.quantity,
       ...(l.description ? { description: l.description.slice(0, 4096) } : {}), ...(l.unitCost != null ? { unitCost: l.unitCost } : {}), ...(l.unitPrice != null ? { unitPrice: l.unitPrice } : {}),

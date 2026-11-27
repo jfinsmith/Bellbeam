@@ -29,7 +29,7 @@ import { ask, resetChat, MODEL } from './assistant';
 import { session, joinSession, leaveSession } from './collab';
 import { samplePdf, sampleSpec } from './sample';
 import { initUpdates } from './updates';
-import { initJobtread, renderJobtread } from './jobtreadui';
+import { initJobtread, renderJobtread, saveToJobtread, savesToJob } from './jobtreadui';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -50,14 +50,14 @@ function showTab(side: string, tab: string) {
 const I: Record<string, string> = {
   select: 'M4 2l11 8-5 1 3 6-2 1-3-6-4 3z', pan: 'M10 2v16M2 10h16M10 2l-2 2m2-2l2 2M10 18l-2-2m2 2l2-2M2 10l2-2m-2 2l2 2M18 10l-2-2m2 2l-2 2', pen: 'M3 17l1-4 9-9 3 3-9 9zM12 5l3 3',
   highlight: 'M4 14l8-10 4 3-8 10zM3 18h8', line: 'M3 17L17 3', arrow: 'M3 17L17 3M9 3h8v8', rect: 'M3 5h14v10H3z', ellipse: 'M10 4c4 0 7 2.7 7 6s-3 6-7 6-7-2.700-7-6 3-6 7-6z',
-  polygon: 'M10 2l8 6-3 9H5L2 8z', polyline: 'M2 15l5-9 5 6 6-9', cloud: 'M5 15a3 3 0 010-6 4 4 0 017-2 3.500 3.500 0 015 3 2.500 2.500 0 01-1 5z', text: 'M4 5V3h12v2M10 3v14M7 17h6',
+  circle: 'M10 3a7 7 0 100 14 7 7 0 000-14zM10 10h7M9.500 10h1', polygon: 'M10 2l8 6-3 9H5L2 8z', polyline: 'M2 15l5-9 5 6 6-9', cloud: 'M5 15a3 3 0 010-6 4 4 0 017-2 3.500 3.500 0 015 3 2.500 2.500 0 01-1 5z', text: 'M4 5V3h12v2M10 3v14M7 17h6',
   callout: 'M8 3h10v7H8zM8 7L2 16', note: 'M3 3h14v10H9l-4 4v-4H3z', stamp: 'M7 3h6v5l3 3v3H4v-3l3-3zM4 17h12', symbol: 'M10 3a7 7 0 100 14 7 7 0 000-14zM10 6v8M6 10h8', eraser: 'M3 13l8-9 6 5-7 8H6zM9 17h9',
   'm-length': 'M2 13h16M2 10v6M18 10v6M6 13v-2M10 13v-3M14 13v-2', 'm-polylength': 'M2 16l5-10 6 6 5-8M2 13v6M18 1v6', 'm-area': 'M3 4h14v12H3zM3 9l5-5M3 14l10-10M8 16l9-9M13 16l4-4',
   'm-volume': 'M3 7l7-4 7 4v7l-7 4-7-4zM3 7l7 4 7-4M10 11v7', 'm-angle': 'M3 17h14M3 17L13 4M9 17a6 6 0 00-2-5', count: 'M10 2a8 8 0 100 16 8 8 0 000-16zM6 10l3 3 5-6', calibrate: 'M2 6h16v8H2zM6 6v3M10 6v4M14 6v3', legend: 'M3 3h14v14H3zM6 7h2M10 7h5M6 10h2M10 10h5M6 13h2M10 13h5', similar: 'M8 3a5 5 0 100 10A5 5 0 008 3zM12 12l6 6M3 16h3M3 13v3',
 };
 const GROUPS: [string, [string, string, string][]][] = [
   ['Navigate', [['select', 'Select', 'V'], ['pan', 'Pan', 'H'], ['eraser', 'Eraser', 'X']]],
-  ['Markup', [['pen', 'Pen', 'P'], ['highlight', 'Highlight', 'I'], ['line', 'Line', 'L'], ['arrow', 'Arrow', 'A'], ['rect', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'E'], ['polygon', 'Polygon', 'G'], ['polyline', 'Polyline', ''],
+  ['Markup', [['pen', 'Pen', 'P'], ['highlight', 'Highlight', 'I'], ['line', 'Line', 'L'], ['arrow', 'Arrow', 'A'], ['rect', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'E'], ['circle', 'Circle', 'O'], ['polygon', 'Polygon', 'G'], ['polyline', 'Polyline', ''],
     ['cloud', 'Cloud', 'C'], ['text', 'Text', 'T'], ['callout', 'Callout', 'Q'], ['note', 'Note', 'N'], ['stamp', 'Stamp', 'S'], ['symbol', 'Symbol', ''], ['legend', 'Legend', 'D']]],
   ['Measure', [['calibrate', 'Calibrate', ''], ['m-length', 'Length', 'M'], ['m-polylength', 'Polylength', ''], ['m-area', 'Area', 'U'], ['m-volume', 'Volume', ''], ['m-angle', 'Angle', ''], ['count', 'Count', 'K'], ['similar', 'Find similar', 'F']]],
 ];
@@ -92,7 +92,7 @@ function renderTools() {
         ${loadStamps().length ? `<optgroup label="My stamps">${loadStamps().map(s => `<option value="custom:${s.id}"${state.stamp?.id === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</optgroup>` : ''}</select>
        <div id="stamp-prev">${stampPreview()}</div>
        <div class="stamprow"><button data-stamp="new" title="Create a text stamp and save it in Bellbeam">+ Text stamp</button><button data-stamp="img" title="Use a logo, signature or seal image as a stamp">+ Image stamp</button>${state.stamp ? '<button data-stamp="del">Delete</button>' : ''}</div>
-       <p class="muted">Click-to-place shapes: click each corner, double-click or press Enter to finish. Hold Shift to snap to 45°. Points snap to the corners of existing markups (hold ⌥ to turn that off). Esc cancels.</p>`;
+       <p class="muted">Click-to-place shapes: click each corner, double-click or press Enter to finish. Circle is drawn from its centre out and always stays round. Hold Shift to snap lines to 45°, or to make a Rectangle square and an Ellipse a circle. Points snap to the corners of existing markups (hold ⌥ to turn that off). Esc cancels.</p>`;
 }
 $('#p-tools').addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-tool]'); if (b) { setTool(b.dataset.tool!); if (b.dataset.tool === 'symbol') showTab('left', 'symbols'); } });
 $('#p-tools').addEventListener('change', e => {
@@ -135,7 +135,7 @@ function renderProps() {
   const ms = m && sel.length === 1 ? measure(m, scaleFor(m.page)) : null;
   const f = (label: string, html: string) => `<div class="f"><label>${label}</label>${html}</div>`;
   let h = `<h4>${sel.length ? (sel.length === 1 ? esc(m.subject) : `${sel.length} markups selected`) : 'Defaults for new markups'}</h4>`;
-  if (ms) h += `<div class="kv"><b>${esc(ms.text)}</b>${ms.perimeter != null ? `Perimeter ${fmtLength(ms.perimeter, scaleFor(m.page).unit)} · ` : ''}Scale: ${esc(scaleFor(m.page).label)}</div>`;
+  if (ms) h += `<div class="kv"><b>${esc(ms.text)}</b>${m.type === 'circle' && ms.perimeter != null ? `Diameter ${fmtLength(ms.perimeter / Math.PI, scaleFor(m.page).unit)} · Circumference ${fmtLength(ms.perimeter, scaleFor(m.page).unit)} · ` : ms.perimeter != null ? `Perimeter ${fmtLength(ms.perimeter, scaleFor(m.page).unit)} · ` : ''}Scale: ${esc(scaleFor(m.page).label)}</div>`;
   if (!m) h += f('Subject', `<input data-k="defsubject" value="${esc(state.defaultSubject)}" placeholder="e.g. Type A fixture" title="New markups are filed under this name in the takeoff. Leave blank to use the tool name."/>`);
   if (m) {
     h += f('Subject', `<input data-k="subject" value="${esc(m.subject)}"/>`);
@@ -265,6 +265,8 @@ async function doClose(i = tabState.active) {
 }
 async function doSave(as = false) {
   if (!state.pdf) return;
+  // a drawing linked to a JobTread job saves into the job; Save As always makes a file on this computer
+  if (!as && savesToJob()) { await saveToJobtread(false); return; }
   try {
     const out = await buildPdf(true);
     const p = await bridge.save(out, state.fileName.replace(/\.pdf$/i, '') + (state.filePath || isDesktop ? '.pdf' : ' (marked up).pdf'), as ? undefined : state.filePath || undefined);
@@ -433,7 +435,7 @@ $('#tabbar').addEventListener('drop', e => { if (dragTab < 0) return; e.preventD
 $('#tabbar').addEventListener('dragend', () => { dragTab = -1; document.querySelectorAll('.tab.over').forEach(x => x.classList.remove('over')); });
 on('tabs', renderTabs); on('markups', () => { const el = document.querySelector('.tab.on'); if (el && state.dirty && !el.querySelector('i')) renderTabs(); });
 
-const menu: Record<string, () => void> = { open: doOpen, save: () => doSave(), saveAs: () => doSave(true), exportFlat: () => doExport('flat'), exportCsv: () => doExport('csv'), report: () => doExport('report'), print: () => doExport('print'), find: () => { $<HTMLInputElement>('#find').focus(); $<HTMLInputElement>('#find').select(); }, toggleMarkups: () => toggleMarkups(), prefs: () => prefs(), help: () => help(), undo, redo,
+const menu: Record<string, () => void> = { open: doOpen, save: () => doSave(), saveAs: () => doSave(true), exportFlat: () => doExport('flat'), exportCsv: () => doExport('csv'), report: () => doExport('report'), print: () => doExport('print'), find: () => { $<HTMLInputElement>('#find').focus(); $<HTMLInputElement>('#find').select(); }, toggleMarkups: () => toggleMarkups(), fieldMode: () => toggleField(), prefs: () => prefs(), help: () => help(), undo, redo,
   closeTab: () => doClose(), nextTab: () => { if (tabs.length > 1 && !locked()) switchTab((tabState.active + 1) % tabs.length); }, prevTab: () => { if (tabs.length > 1 && !locked()) switchTab((tabState.active - 1 + tabs.length) % tabs.length); },
   zoomIn: () => setZoom(state.zoom * 1.25), zoomOut: () => setZoom(state.zoom / 1.25), fitPage: () => fit('page'), fitWidth: () => fit('width') };
 bridge.onMenu(cmd => menu[cmd]?.());
@@ -534,8 +536,10 @@ $('#fieldbar').addEventListener('click', e => {
   document.body.classList.remove('show-left', 'show-right', 'show-list');
   if (id === 'punch') { state.symbolId = 'pq-punch-general'; setTool('symbol'); toast('Tap the drawing to drop a punch pin'); } else setTool(id);
 });
-function setField(on: boolean) { document.body.classList.toggle('field', on); document.body.classList.remove('show-left', 'show-right', 'show-list'); localStorage.setItem('bb.field', on ? '1' : ''); if (on && state.tool === 'select') setTool('pan'); renderField(); if (state.pdf) setTimeout(() => fit('width'), 50); }
-$('#b-field').onclick = () => setField(!document.body.classList.contains('field'));
+function setField(on: boolean) { document.body.classList.toggle('field', on); document.body.classList.remove('show-left', 'show-right', 'show-list'); localStorage.setItem('bb.field', on ? '1' : ''); $('#b-field span').textContent = on ? 'Desk mode' : 'Field mode'; $('#b-field2').textContent = on ? 'Back to desk mode' : 'Use field mode (tablet and phone layout)'; if (on && state.tool === 'select') setTool('pan'); renderField(); if (state.pdf) setTimeout(() => fit('width'), 50); }
+const toggleField = () => { const on = !document.body.classList.contains('field'); setField(on); toast(on ? 'Field mode: big buttons along the bottom. Tap Desk mode to switch back.' : 'Desk mode', 3500); };
+$('#b-field').onclick = toggleField; $('#b-field2').onclick = toggleField;
+window.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'm') { e.preventDefault(); toggleField(); } });
 on('tool', renderField);
 // in the field, a freshly dropped punch pin opens straight into description + photo
 on('markups', () => {
@@ -658,9 +662,9 @@ async function prefs() {
 function help() {
   const K: [string, [string, string][]][] = [
     ['Files', [['⌘O', 'Open (in a new tab)'], ['⌘S', 'Save'], ['⌘W', 'Close tab'], ['⌘P', 'Print'], ['⌘F', 'Find text in the document'], ['⌘Z / ⇧⌘Z', 'Undo / redo']]],
-    ['View', [['⌘ scroll or pinch', 'Zoom at the pointer'], ['Space + drag, or H', 'Pan'], ['⌘0', 'Fit page'], ['⌘[  ⌘]', 'Hide or show the sidebars'], ['Right-click', 'Menu for a markup or the page']]],
-    ['Tools', [['V', 'Select'], ['P / I', 'Pen / highlighter'], ['L / A', 'Line / arrow'], ['R / E / G', 'Rectangle / ellipse / polygon'], ['C', 'Revision cloud'], ['T / Q / N', 'Text / callout / note'], ['S / D', 'Stamp / legend'], ['M / U / K', 'Length / area / count'], ['F', 'Find similar symbols'], ['X', 'Eraser']]],
-    ['While drawing', [['Double-click or Enter', 'Finish a multi-point shape'], ['Shift', 'Lock to 45° angles'], ['⌥', 'Turn off snapping to existing corners'], ['Esc', 'Cancel']]],
+    ['View', [['⌘ scroll or pinch', 'Zoom at the pointer'], ['Space + drag, or H', 'Pan'], ['⌘0', 'Fit page'], ['⌘[  ⌘]', 'Hide or show the sidebars'], ['⇧⌘M', 'Field mode on or off'], ['Right-click', 'Menu for a markup or the page']]],
+    ['Tools', [['V', 'Select'], ['P / I', 'Pen / highlighter'], ['L / A', 'Line / arrow'], ['R / E / O / G', 'Rectangle / ellipse / circle / polygon'], ['C', 'Revision cloud'], ['T / Q / N', 'Text / callout / note'], ['S / D', 'Stamp / legend'], ['M / U / K', 'Length / area / count'], ['F', 'Find similar symbols'], ['X', 'Eraser']]],
+    ['While drawing', [['Double-click or Enter', 'Finish a multi-point shape'], ['Shift', 'Lock lines to 45°; make a rectangle square or an ellipse round'], ['⌥', 'Turn off snapping to existing corners'], ['Esc', 'Cancel']]],
     ['Selection', [['Shift-click', 'Add to the selection'], ['⌘A', 'Select everything on the page'], ['Arrow keys', 'Nudge (Shift for 10×)'], ['⌘C / ⌘V', 'Copy / paste, including between tabs'], ['Delete', 'Delete']]],
   ];
   const back = document.createElement('div'); back.className = 'modal-back';
@@ -669,7 +673,7 @@ function help() {
   back.addEventListener('keydown', e => { if (e.key === 'Escape') back.remove(); }); document.body.append(back); (back.querySelector('button') as HTMLElement).focus();
 }
 $('#b-help').onclick = help;
-$('#b-prefs').onclick = e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); showMenu(r.right - 200, r.bottom + 4, [['Preferences…', prefs], ['Keyboard shortcuts', help], ['Field mode (touch layout)', () => setField(true)], ...(isDesktop ? [['Check for updates…', () => (bridge as any).update('check')] as [string, () => void]] : [])]); };
+$('#b-prefs').onclick = e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); showMenu(r.right - 200, r.bottom + 4, [['Preferences…', prefs], ['Keyboard shortcuts', help], ...(isDesktop ? [['Check for updates…', () => (bridge as any).update('check')] as [string, () => void]] : [])]); };
 
 /* ---------- recent files, unsaved-changes tracking, version ---------- */
 async function renderRecents() {

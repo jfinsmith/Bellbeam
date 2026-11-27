@@ -68,6 +68,7 @@ export function markupPrims(m: Markup, sc: Scale): Prim[] {
     case 'arrow': return [{ k: 'p', d: polyPath(P), ...base }, { k: 'p', d: arrowHead(a, b, 6 + w * 3), fill: stroke, fo: o }];
     case 'rect': { const r = bbox(P); return [{ k: 'p', d: rectPath(r.x, r.y, r.w, r.h), ...base, ...fillP }]; }
     case 'ellipse': { const r = bbox(P); return [{ k: 'p', d: circlePath(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2), ...base, ...fillP }]; }
+    case 'circle': return [{ k: 'p', d: circlePath(a[0], a[1], dist(a, b)), ...base, ...fillP }];
     case 'polygon': return [{ k: 'p', d: polyPath(P, true), ...base, ...fillP }];
     case 'cloud': {
       const r = bbox(P);

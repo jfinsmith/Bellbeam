@@ -260,6 +260,7 @@ export function renderOverlay(i: number) {
   d.querySelector('svg')!.innerHTML = s;
 }
 function selBox(m: Markup) {
+  if (m.type === 'circle' && m.pts.length > 1) { const r = dist(m.pts[0], m.pts[1]) + 3; return { x: m.pts[0][0] - r, y: m.pts[0][1] - r, w: r * 2, h: r * 2 }; }
   if (m.type === 'legend') { const sz = legendSize(m, scaleFor(m.page)); return { x: m.pts[0][0] - 2, y: m.pts[0][1] - 2, w: sz.w + 4, h: sz.h + 4 }; }
   const b = bbox(m.pts), pad = (m.type === 'symbol' ? (m.size || 24) / 2 : m.type === 'stamp' ? (m.image ? Math.max(m.size || 120, (m.size || 120) * (m.aspect || 0.5)) / 2 : (m.size || 18) * (2 + (m.text || '').length * 0.3)) : m.type === 'count' ? 7 : 3) + 2;
   if (m.type === 'text' || m.type === 'callout' || m.type === 'note') {
@@ -275,7 +276,7 @@ export function renderAll() { visible.forEach(i => renderOverlay(i)); }
 on('markups', renderAll); on('selection', renderAll); on('zoom', renderAll); on('draft', (i?: number) => i == null ? renderAll() : renderOverlay(i));
 
 /* ---------- tools ---------- */
-const DRAG: MarkupType[] = ['line', 'arrow', 'rect', 'ellipse', 'cloud', 'm-length', 'callout'];
+const DRAG: MarkupType[] = ['line', 'arrow', 'rect', 'ellipse', 'circle', 'cloud', 'm-length', 'callout'];
 const FREE: MarkupType[] = ['pen', 'highlight'];
 const CLICK: MarkupType[] = ['polygon', 'polyline', 'm-polylength', 'm-area', 'm-volume', 'm-angle'];
 const POINT: MarkupType[] = ['text', 'note', 'stamp', 'symbol', 'count', 'legend'];
@@ -451,7 +452,9 @@ export function initInteractions() {
       const d = ui.draft;
       if (FREE.includes(d.type)) { if (drag && dist(d.pts[d.pts.length - 1], p) * state.zoom > 2) d.pts.push(p); }
       else {
-        if (e.shiftKey && d.pts.length >= 2 && d.type !== 'rect' && d.type !== 'ellipse' && d.type !== 'cloud') p = snap45(d.pts[d.pts.length - 2], p);
+        if (e.shiftKey && d.pts.length >= 2 && (d.type === 'rect' || d.type === 'ellipse')) { // Shift: perfect square / circle
+          const o = d.pts[0], sz = Math.max(Math.abs(p[0] - o[0]), Math.abs(p[1] - o[1])); p = [o[0] + sz * Math.sign(p[0] - o[0] || 1), o[1] + sz * Math.sign(p[1] - o[1] || 1)];
+        } else if (e.shiftKey && d.pts.length >= 2 && d.type !== 'cloud' && d.type !== 'circle') p = snap45(d.pts[d.pts.length - 2], p);
         d.pts[d.pts.length - 1] = p;
       }
       renderOverlay(d.page);
@@ -508,7 +511,7 @@ export function initInteractions() {
       e.preventDefault(); const n = e.shiftKey ? 10 : 1, dx = k === 'arrowleft' ? -n : k === 'arrowright' ? n : 0, dy = k === 'arrowup' ? -n : k === 'arrowdown' ? n : 0;
       updateMarkups([...state.selection], m => { m.pts = m.pts.map(q => [q[0] + dx, q[1] + dy] as Pt); }); return;
     }
-    const keys: Record<string, string> = { v: 'select', h: 'pan', p: 'pen', i: 'highlight', l: 'line', a: 'arrow', r: 'rect', e: 'ellipse', c: 'cloud', g: 'polygon', t: 'text', q: 'callout', n: 'note', s: 'stamp', d: 'legend', m: 'm-length', u: 'm-area', k: 'count', x: 'eraser', f: 'similar' };
+    const keys: Record<string, string> = { v: 'select', h: 'pan', p: 'pen', i: 'highlight', l: 'line', a: 'arrow', r: 'rect', e: 'ellipse', o: 'circle', c: 'cloud', g: 'polygon', t: 'text', q: 'callout', n: 'note', s: 'stamp', d: 'legend', m: 'm-length', u: 'm-area', k: 'count', x: 'eraser', f: 'similar' };
     if (keys[k]) { cancelDraft(); setTool(keys[k]); }
   });
   window.addEventListener('keyup', e => { if (e.key === ' ') spaceDown = false; });

@@ -44,6 +44,17 @@ try {
   await page.click('[data-tool="cloud"]');
   [x1, y1] = at(1010, 170); [x2, y2] = at(1120, 215); await page.mouse.move(x1, y1); await page.mouse.down(); await page.mouse.move(x2, y2, { steps: 4 }); await page.mouse.up();
 
+  // circle: drawn from the centre, always round; Shift makes an ellipse round too
+  await page.click('[data-tool="circle"]');
+  [x1, y1] = at(600, 900); [x2, y2] = at(780, 960); await page.mouse.move(x1, y1); await page.mouse.down(); await page.mouse.move(x2, y2, { steps: 4 }); await page.mouse.up();
+  const circ = await page.evaluate(() => { const m = __bb.state.markups.find(m => m.type === 'circle'), g = [...document.querySelectorAll('.page svg [data-id]')].find(e => e.dataset.id === m.id).querySelector('path').getBBox(); return { r: Math.hypot(m.pts[1][0] - m.pts[0][0], m.pts[1][1] - m.pts[0][1]), w: g.width, h: g.height, kv: document.querySelector('#p-props .kv').textContent }; });
+  assert.ok(Math.abs(circ.w - circ.h) < 0.05 && Math.abs(circ.w - 2 * circ.r) < 0.05, `circle is round: ${circ.w} x ${circ.h}, radius ${circ.r}`);
+  assert.ok(/Diameter 21'-1/.test(circ.kv) && /Circumference 66'-2/.test(circ.kv), 'diameter and circumference shown: ' + circ.kv);
+  await page.click('[data-tool="ellipse"]'); await page.keyboard.down('Shift');
+  [x1, y1] = at(900, 880); [x2, y2] = at(1040, 930); await page.mouse.move(x1, y1); await page.mouse.down(); await page.mouse.move(x2, y2, { steps: 4 }); await page.mouse.up(); await page.keyboard.up('Shift');
+  const ell = await page.evaluate(() => { const m = __bb.state.markups.find(m => m.type === 'ellipse'); return [Math.abs(m.pts[1][0] - m.pts[0][0]), Math.abs(m.pts[1][1] - m.pts[0][1])]; });
+  assert.ok(Math.abs(ell[0] - ell[1]) < 0.01 && ell[0] > 100, 'Shift keeps an ellipse perfectly round');
+  await page.evaluate(() => { const s = __bb.state; s.markups = s.markups.filter(m => m.type !== 'circle' && m.type !== 'ellipse'); }); await page.click('[data-tool="select"]'); await page.keyboard.press('Escape');
   // Claude's tools, run directly (no API call)
   const hits = JSON.parse(await page.evaluate(() => __bb.runTool('find_text', { query: 'GFCI' })));
   assert.ok(hits.total >= 3, 'find_text locates GFCI labels');
@@ -85,6 +96,12 @@ try {
   assert.equal(await page.evaluate(() => __bb.state.docScale?.label), `1/4" = 1'-0"`, 'a joiner does not reset the session scale');
   assert.equal(await p2.evaluate(() => __bb.state.docScale?.label), `1/4" = 1'-0"`, 'joiner receives the scale');
   console.log('session sync: ok');
+  // ---- field mode is one click away on the desktop, and one click back ----
+  await page.click('#b-field'); assert.ok(await page.evaluate(() => document.body.classList.contains('field') && getComputedStyle(document.querySelector('#fieldbar')).display === 'flex'), 'toolbar button turns field mode on');
+  assert.equal((await page.textContent('#b-field')).trim(), 'Desk mode'); assert.ok(await page.isVisible('#b-field'), 'the way back stays visible');
+  if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: '/tmp/bb-field-desktop.png' }); }
+  await page.keyboard.press('ControlOrMeta+Shift+m'); assert.ok(await page.evaluate(() => !document.body.classList.contains('field')), 'shortcut switches back');
+  await page.evaluate(() => __bb.setTool('select')); await page.keyboard.press('ControlOrMeta+0'); await page.waitForTimeout(300);
   // ---- resizable / collapsible sidebars ----
   await page.click('#left [data-tab=tools]');
   const cols = () => page.evaluate(() => getComputedStyle(document.querySelector('.tgrid')).gridTemplateColumns.split(' ').length);
@@ -273,9 +290,31 @@ try {
   await page.fill('[data-jt=search]', ''); await page.waitForFunction(() => document.querySelectorAll('[data-jt-job]').length === 3);
   await page.click('[data-jt-job=job00000001]'); await page.waitForSelector('[data-jt-file]');
   await page.click('[data-jt=link]'); assert.equal(await ev(() => __bb.state.jobtread?.jobNumber), '1042', 'open document linked to the job');
+  // Save (⌘S) on a linked drawing goes to the job; saving again replaces Bellbeam's own previous copy, never the original
+  await page.locator('#viewport').click({ position: { x: 5, y: 5 } }); await page.keyboard.press('ControlOrMeta+s'); await page.waitForSelector('.modal input');
+  assert.equal(await page.inputValue('.modal input'), 'roundtrip (marked up).pdf'); await page.selectOption('.modal select >> nth=0', 'Plans'); await page.click('.modal .primary');
+  await page.waitForFunction(() => /Saved to JobTread/.test(document.querySelector('#toast')?.textContent || ''));
+  const save1 = jtm.log.files[0].id; assert.equal(jtm.log.files.length, 1); assert.equal(await ev(() => __bb.state.dirty), false, 'document is clean after saving to JobTread');
+  assert.equal(await ev(() => __bb.state.jobtread.savedFileId), save1);
+  await run('add_markups', { markups: [{ type: 'text', page: 1, points: [[900, 1000]], text: 'second save' }] }); assert.equal(await ev(() => __bb.state.dirty), true);
+  await page.keyboard.press('ControlOrMeta+s'); await page.waitForFunction(id => __bb.state.jobtread.savedFileId !== id && !__bb.state.dirty, save1);
+  assert.equal(await page.locator('.modal').count(), 0, 'no questions on later saves');
+  assert.deepEqual([jtm.log.files.length, jtm.log.deleted.map(f => f.id)], [1, [save1]], 'the earlier Bellbeam copy was replaced, leaving one current file');
+  assert.ok(jtm.log.files[0].bytes.length > 20000 && jtm.log.files[0].folder === 'Plans');
+  await page.click('#right [data-tab=jobtread]'); await page.click('[data-jt=save-opts]'); await page.selectOption('.modal select >> nth=1', 'Keep every save as a separate version'); await page.click('.modal .primary');
+  await page.waitForFunction(() => /v3\.pdf/.test(document.querySelector('#toast')?.textContent || ''));
+  assert.deepEqual([jtm.log.files.map(f => f.name), jtm.log.deleted.length], [['roundtrip (marked up).pdf', 'roundtrip (marked up) v3.pdf'], 1], 'with versions chosen, nothing is removed');
+  const nSaved = await ev(() => __bb.state.markups.length), lastSave = jtm.log.files[1].id;
+  await page.click('[data-jt=back]'); await page.click('[data-jt-job=job00000001]'); await page.waitForSelector(`[data-jt-file=${lastSave}]`); await page.click(`[data-jt-file=${lastSave}]`);
+  await page.waitForFunction(() => __bb.state.fileName === 'roundtrip (marked up) v3.pdf');
+  assert.deepEqual(await ev(() => [__bb.state.markups.length, __bb.state.jobtread.savedFileId, __bb.state.jobtread.savePolicy, __bb.state.dirty]), [nSaved, lastSave, 'versions', false], 'a save reopened from JobTread keeps its markups editable and knows it is the current copy');
+  await page.locator('.tab.on [data-tab-x]').click(); await page.waitForFunction(() => __bb.state.fileName !== 'roundtrip (marked up) v3.pdf');
+  if (await ev(() => __bb.state.fileName) !== keep.name) await page.locator('.tab').nth(tabsBefore - 1).click(); await page.waitForFunction(n => __bb.state.fileName === n, keep.name);
+  const origStillThere = await run('jobtread_list_files', { job_id: 'job00000001' }); assert.ok(origStillThere.files.some(f => f.id === 'file00000001'), 'the original drawing is untouched');
+  console.log('save to JobTread: ok');
   await page.click('[data-jt=send-pdf]'); await page.selectOption('.modal select >> nth=0', 'Plans'); await page.click('.modal .primary');
   await page.waitForFunction(() => /Sent to JobTread/.test(document.querySelector('#toast')?.textContent || ''));
-  const sent = jtm.log.files[0];
+  const sent = jtm.log.files[jtm.log.files.length - 1];
   assert.ok(sent.name.endsWith('(marked up).pdf') && sent.folder === 'Plans' && sent.jobId === 'job00000001' && sent.bytes.subarray(0, 5).toString() === '%PDF-' && sent.bytes.length > 20000, 'marked-up PDF uploaded to the job folder');
   await page.click('[data-jt=send-budget]'); await page.waitForSelector('.modal.xwide');
   const areaRow = await ev(() => { const i = [...document.querySelectorAll('.modal [data-k=name]')].findIndex(x => x.value === 'Area'); return { i, unit: document.querySelector(`.modal [data-r="${i}"][data-k=unit]`).value, cost: document.querySelector(`.modal [data-r="${i}"][data-k=cost]`).value }; });
@@ -293,8 +332,9 @@ try {
   await page.click('[data-jt=send-todos]'); await page.waitForFunction(() => /already a JobTread to-do/.test(document.querySelector('#toast')?.textContent || '')); assert.equal(jtm.log.tasks.length, 2, 'no duplicate to-dos');
   await page.fill('#l-q', '');
   if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/jobtread.png` }); }
+  await page.click('[data-jt=back]'); await page.click('[data-jt-job=job00000001]'); await page.waitForSelector('[data-jt-file=file00000001]');
   await page.click('[data-jt-file=file00000001]'); await page.waitForFunction(() => __bb.state.fileName === 'A-101 Floor Plan.pdf' && __bb.state.pages.length === 2);
-  assert.equal(await ev(() => __bb.state.jobtread?.jobId), 'job00000001', 'a drawing opened from JobTread is linked to its job');
+  assert.deepEqual(await ev(() => [__bb.state.jobtread?.jobId, __bb.state.jobtread?.saveTo, __bb.state.jobtread?.savedFileId]), ['job00000001', 'jobtread', undefined], 'an original opened from JobTread is linked, saves to the job, and is never marked for replacement');
   const jtTools = await run('jobtread_search_jobs', { query: 'garage' }); assert.equal(jtTools.jobs[0].number, '1039', 'Claude can search jobs');
   await page.locator('.tab.on [data-tab-x]').click(); await page.waitForFunction(() => __bb.state.fileName !== 'A-101 Floor Plan.pdf');
   if (await ev(() => __bb.state.fileName) !== keep.name) await page.locator('.tab').nth(tabsBefore - 1).click();

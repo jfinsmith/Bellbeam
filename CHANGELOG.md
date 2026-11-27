@@ -2,6 +2,12 @@
 
 The section for the version in `package.json` becomes the release notes users see in the update popup.
 
+## 1.2.0
+- Save to JobTread: on a drawing linked to a JobTread job, Save (⌘S) now saves the marked-up PDF into the job's files. The first save asks for the file name, folder, and whether later saves replace your previous save or are kept as numbered versions; after that, ⌘S just saves. Save As still makes a copy on this computer.
+- Drawings opened from JobTread save back to their job by default. The original drawing in JobTread is never changed or removed.
+- Circle tool (O): drawn from the centre out and always perfectly round, with diameter and circumference shown. Holding Shift also makes an Ellipse round and a Rectangle square.
+- Field mode is back in plain sight: a Field mode button in the toolbar, on the start screen, in the View menu, and on ⇧⌘M. The same button switches back to Desk mode.
+
 ## 1.1.0
 JobTread integration (new JobTread tab on the right)
 - Connect with a JobTread grant key, then search your jobs and open a job's PDF drawings straight into Bellbeam.

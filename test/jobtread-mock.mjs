@@ -59,7 +59,7 @@ export function validate(sel, fields = ROOT, where = 'root') {
 
 /** Start the mock. Returns { url, log, close }. `pdf` is served for every file download. */
 export async function startMock({ key = 'test-key', pdf = Buffer.from('%PDF-1.4\n') } = {}) {
-  const log = { queries: [], uploads: {}, files: [], groups: [], tasks: [] };
+  const log = { queries: [], uploads: {}, files: [], groups: [], tasks: [], deleted: [] };
   const ORG = 'org00000001', jobs = [
     { id: 'job00000001', name: 'Smith Kitchen Remodel', number: '1042', closedOn: null, location: { id: 'loc1', name: 'Smith Residence', formattedAddress: '12 Oak St, Dallas, TX', account: { id: 'acc1', name: 'Jane Smith' } } },
     { id: 'job00000002', name: 'Riverside Office TI', number: '1043', closedOn: null, location: { id: 'loc2', name: 'Suite 200', formattedAddress: '400 River Rd, Dallas, TX', account: { id: 'acc2', name: 'Riverside LLC' } } },
@@ -74,7 +74,7 @@ export async function startMock({ key = 'test-key', pdf = Buffer.from('%PDF-1.4\
     const chunks = []; req.on('data', c => chunks.push(c)); req.on('end', () => {
       const body = Buffer.concat(chunks);
       if (req.url.startsWith('/upload/') && req.method === 'PUT') { log.uploads[req.url.slice(8)] = body; return end(200, ''); }
-      if (req.url.startsWith('/file/')) return end(200, pdf, 'application/pdf');
+      if (req.url.startsWith('/file/')) return end(200, log.files.find(f => f.id === req.url.slice(6))?.bytes || pdf, 'application/pdf');
       if (req.url !== '/pave' || req.method !== 'POST') return end(404, 'not found');
       let q; try { q = JSON.parse(body.toString()).query; } catch { return end(400, 'A valid query is required'); }
       if (!q || typeof q !== 'object') return end(400, 'A valid query is required');
@@ -101,9 +101,10 @@ export async function startMock({ key = 'test-key', pdf = Buffer.from('%PDF-1.4\
           else if (k === 'createFile') {
             if (!log.uploads[$.uploadRequestId]) throw new Error('A valid upload request ID is required to create a new file from an upload request');
             if (!jobs.some(j => j.id === $.targetId)) throw new Error('The file target provided does not exist');
-            const f = { id: 'file' + (++n), jobId: $.targetId, name: $.name, folder: $.folder || null, type: 'application/pdf', size: log.uploads[$.uploadRequestId].length, createdAt: new Date().toISOString(), url: `${base}/file/x`, description: $.description, bytes: log.uploads[$.uploadRequestId] };
-            log.files.push(f); out.createdFile = pick(f, sel.createdFile || {});
-          } else if (k === 'createCostGroup') { if (!jobs.some(j => j.id === $.jobId)) throw new Error("You don't have permission to create a cost group"); const g = { id: 'grp' + (++n), ...$ }; log.groups.push(g); out.createdCostGroup = pick(g, sel.createdCostGroup || {}); }
+            const f = { id: 'file' + (++n), jobId: $.targetId, name: $.name, folder: $.folder || null, type: 'application/pdf', size: log.uploads[$.uploadRequestId].length, createdAt: new Date().toISOString(), description: $.description, bytes: log.uploads[$.uploadRequestId] };
+            f.url = `${base}/file/${f.id}`; log.files.push(f); out.createdFile = pick(f, sel.createdFile || {});
+          } else if (k === 'deleteFile') { const i = log.files.findIndex(f => f.id === $.id); if (i < 0) throw new Error("You don't have permission to delete this file"); log.deleted.push(log.files.splice(i, 1)[0]); }
+          else if (k === 'createCostGroup') { if (!jobs.some(j => j.id === $.jobId)) throw new Error("You don't have permission to create a cost group"); const g = { id: 'grp' + (++n), ...$ }; log.groups.push(g); out.createdCostGroup = pick(g, sel.createdCostGroup || {}); }
           else if (k === 'createTask') { if (!jobs.some(j => j.id === $.targetId)) throw new Error('The task target provided does not exist'); const t = { id: 'task' + (++n), ...$ }; log.tasks.push(t); out.createdTask = pick(t, sel.createdTask || {}); }
         }
       } catch (e) { return end(400, e.message); }

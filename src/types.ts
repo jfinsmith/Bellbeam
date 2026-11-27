@@ -1,7 +1,7 @@
 export type Pt = [number, number];
 
 export type MarkupType =
-  | 'pen' | 'highlight' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'polygon' | 'polyline' | 'cloud'
+  | 'pen' | 'highlight' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'circle' | 'polygon' | 'polyline' | 'cloud'
   | 'text' | 'callout' | 'note' | 'stamp' | 'symbol' | 'count' | 'legend'
   | 'm-length' | 'm-polylength' | 'm-area' | 'm-volume' | 'm-angle';
 
@@ -59,4 +59,10 @@ export interface RefDoc { name: string; pdf: any; bytes: Uint8Array; pages: { w:
 export interface SavedStamp { id: string; name: string; kind: 'text' | 'image'; text?: string; color?: string; sub?: 'none' | 'date' | 'name' | 'name-date'; image?: string; aspect?: number }
 
 /** The JobTread job a document is linked to. Saved with the document. */
-export interface JtLink { orgId: string; jobId: string; jobName: string; jobNumber: string; fileName?: string }
+export interface JtLink {
+  orgId: string; jobId: string; jobName: string; jobNumber: string; fileName?: string;
+  saveTo?: 'jobtread' | 'local'; // where Save (⌘S) goes for this document
+  saveName?: string; saveFolder?: string; savePolicy?: 'replace' | 'versions';
+  savedFileId?: string; // the copy Bellbeam last saved to the job (the only JobTread file Bellbeam will ever remove)
+  version?: number;
+}

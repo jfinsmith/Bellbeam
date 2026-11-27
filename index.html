@@ -25,10 +25,11 @@
   <div class="grp scale"><label>Scale</label><select id="scale"></select><button id="b-cal" title="Calibrate from a known dimension">Calibrate</button></div>
   <div class="grp find"><input id="find" type="search" placeholder="Find text  ⌘F"/><span id="find-n" class="muted"></span></div>
   <span class="fill"></span>
+  <button id="b-field" title="Switch between the desktop layout and the big-button field layout for tablets and phones (⇧⌘M)"><svg viewBox="0 0 20 20"><path d="M5 2h10a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V3a1 1 0 011-1zM8.500 15.500h3"/></svg><span>Field mode</span></button>
   <button id="b-eye" title="Show or hide all markups (⇧⌘H)">Hide</button>
   <button id="b-help" title="Keyboard shortcuts">?</button>
   <button id="b-prefs" title="Preferences, field mode and more">⚙</button>
-  <button id="b-field" title="Back to the desktop layout">Desk mode</button>
+
 </header>
 <nav id="tabbar"></nav>
 <div id="body">
@@ -46,7 +47,7 @@
   <div class="split" data-split="left" title="Drag to resize · double-click to collapse"><button aria-label="Collapse or expand the left sidebar"></button></div>
   <main>
     <div id="viewport"><div id="pages"></div>
-      <div id="empty"><img src="./logo.svg" alt=""/><h1>Bellbeam</h1><p>Open a drawing set or drop a PDF here.</p><button id="b-open2" class="primary">Open PDF</button><button id="b-sample" class="ghost">Try the sample set</button><button id="b-recover" class="ghost" hidden></button><div id="recents"></div><small id="ver" class="muted"></small></div>
+      <div id="empty"><img src="./logo.svg" alt=""/><h1>Bellbeam</h1><p>Open a drawing set or drop a PDF here.</p><button id="b-open2" class="primary">Open PDF</button><button id="b-sample" class="ghost">Try the sample set</button><button id="b-field2" class="ghost">Use field mode (tablet and phone layout)</button><button id="b-recover" class="ghost" hidden></button><div id="recents"></div><small id="ver" class="muted"></small></div>
     </div>
     <div class="hsplit" title="Drag to resize the markups list"></div>
     <footer id="list">

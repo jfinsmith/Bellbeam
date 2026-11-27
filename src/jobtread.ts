@@ -64,6 +64,8 @@ export async function uploadToJob(orgId: string, jobId: string, name: string, by
   if (put?.error) throw new Error(`Upload failed: ${put.error}`);
   return (await call(Q.createFile(jobId, name, up.id, opts.folder, opts.description))).createdFile;
 }
+/** Remove a file from JobTread. Only ever called for a copy Bellbeam itself saved earlier, after its replacement has been uploaded. */
+export async function deleteFile(id: string): Promise<void> { await call(Q.deleteFile(id)); }
 export async function pushBudget(jobId: string, groupName: string, description: string, lines: JtBudgetLine[]): Promise<{ id: string; name: string }> {
   if (!lines.length) throw new Error('Nothing to send.');
   return (await call(Q.budgetGroup(jobId, groupName, description, lines))).createdCostGroup;

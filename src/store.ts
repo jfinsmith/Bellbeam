@@ -43,7 +43,7 @@ export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().to
 export const byId = (id: string) => state.markups.find(m => m.id === id);
 
 const DEFAULT_SUBJECT: Record<MarkupType, string> = {
-  pen: 'Pen', highlight: 'Highlight', line: 'Line', arrow: 'Arrow', rect: 'Rectangle', ellipse: 'Ellipse', polygon: 'Polygon', polyline: 'Polyline',
+  pen: 'Pen', highlight: 'Highlight', line: 'Line', arrow: 'Arrow', rect: 'Rectangle', ellipse: 'Ellipse', circle: 'Circle', polygon: 'Polygon', polyline: 'Polyline',
   cloud: 'Cloud', text: 'Text', callout: 'Callout', note: 'Note', stamp: 'Stamp', symbol: 'Symbol', count: 'Count', legend: 'Legend',
   'm-length': 'Length', 'm-polylength': 'Polylength', 'm-area': 'Area', 'm-volume': 'Volume', 'm-angle': 'Angle',
 };
