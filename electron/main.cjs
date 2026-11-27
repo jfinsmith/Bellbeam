@@ -2,6 +2,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, safeStorage, s
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
+const updater = require('./updater.cjs');
 
 const DIST = path.join(__dirname, '..', 'dist');
 let win = null;
@@ -27,14 +28,25 @@ function createWindow() {
 function buildMenu() {
   const m = (label, cmd, accelerator) => ({ label, accelerator, click: () => send('menu', cmd) });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+    ...(process.platform === 'darwin' ? [{ label: app.name, submenu: [{ role: 'about' }, { label: 'Check for Updates…', click: () => updater.check(true) }, { type: 'separator' }, { role: 'services' }, { type: 'separator' },
+      { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }] : []),
     { label: 'File', submenu: [m('Open…', 'open', 'CmdOrCtrl+O'), { type: 'separator' }, m('Save', 'save', 'CmdOrCtrl+S'), m('Save As…', 'saveAs', 'Shift+CmdOrCtrl+S'),
       { type: 'separator' }, m('Export Flattened PDF…', 'exportFlat', 'CmdOrCtrl+E'), m('Export Markups CSV…', 'exportCsv') ] },
     { label: 'Edit', submenu: [m('Undo', 'undo'), m('Redo', 'redo'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: 'View', submenu: [m('Zoom In', 'zoomIn'), m('Zoom Out', 'zoomOut'), m('Fit Page', 'fitPage'), m('Fit Width', 'fitWidth'), { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
     { role: 'windowMenu' },
+    ...(process.platform === 'darwin' ? [] : [{ label: 'Help', submenu: [{ label: 'Check for Updates…', click: () => updater.check(true) }] }]),
   ]));
 }
+
+/* ---------- updates ---------- */
+ipcMain.handle('update', (_e, action) => {
+  if (action === 'check') return updater.check(true);
+  if (action === 'download') return updater.download();
+  if (action === 'restart') return updater.restart();
+  if (action === 'page') return updater.openPage();
+});
+ipcMain.handle('app:version', () => app.getVersion());
 
 /* ---------- files ---------- */
 ipcMain.handle('file:open', async () => {
@@ -113,6 +125,7 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(file).toString());
   });
   buildMenu(); createWindow(); startBridge();
+  updater.start(payload => send('update', payload));
   app.on('activate', () => { if (!win) createWindow(); });
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

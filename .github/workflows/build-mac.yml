@@ -1,7 +1,10 @@
-name: Build macOS app
+name: Build and release macOS app
 on:
-  push: { branches: [main], tags: ['v*'] }
+  push: { branches: [main] }
+  pull_request:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   mac:
     runs-on: macos-latest
@@ -13,4 +16,15 @@ jobs:
       - run: npm run dist -- --publish never
         env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
       - uses: actions/upload-artifact@v4
-        with: { name: Bellbeam-mac, path: 'release/*.dmg', if-no-files-found: error }
+        with: { name: Bellbeam-mac, path: "release/*.dmg\nrelease/*.zip", if-no-files-found: error }
+      # A push to main whose package.json version has no release yet becomes that release.
+      # Installed copies of Bellbeam check the latest release and offer it as an in-app update.
+      - name: Publish release for a new version
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "v$VERSION is already released; bump the version in package.json to publish an update."; exit 0; fi
+          awk -v v="## $VERSION" '$0==v{on=1;next} /^## /{on=0} on' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Bellbeam $VERSION" > notes.md
+          gh release create "v$VERSION" release/*.dmg release/*.zip --title "Bellbeam $VERSION" --notes-file notes.md --target "$GITHUB_SHA"

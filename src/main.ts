@@ -20,6 +20,7 @@ import { askText, toast } from './dialogs';
 import { ask, resetChat, MODEL } from './assistant';
 import { session, joinSession, leaveSession } from './collab';
 import { samplePdf, sampleSpec } from './sample';
+import { initUpdates } from './updates';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -399,6 +400,8 @@ if (!isDesktop && 'serviceWorker' in navigator && window.isSecureContext && !loc
   catch (err) { (bridge as any).mcpReply(req.id, { error: (err as Error).message }); }
 });
 void clearAutosave;
+
+initUpdates(autosave);
 
 /* ---------- boot ---------- */
 initInteractions(); renderTools(); renderSymbols(); renderProps(); renderList(); renderScale(); renderPages(); renderSession(); introChat(); renderField();

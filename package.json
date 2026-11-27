@@ -1,7 +1,7 @@
 {
   "name": "bellbeam",
   "productName": "Bellbeam",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "PDF markup, takeoff and collaboration for general contractors on macOS, with Claude built in.",
   "private": true,
   "main": "electron/main.cjs",
@@ -11,7 +11,7 @@
     "start": "npm run build && electron .",
     "dist": "npm run build && electron-builder --mac",
     "relay": "node server/relay.mjs",
-    "test": "node test/smoke.mjs",
+    "test": "node test/smoke.mjs && node test/update.cjs && node test/mcp.cjs",
     "mcp": "node mcp/server.mjs"
   },
   "build": {
@@ -32,8 +32,16 @@
             "arm64",
             "x64"
           ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
         }
-      ]
+      ],
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
     },
     "fileAssociations": [
       {
@@ -44,7 +52,8 @@
     ],
     "directories": {
       "output": "release"
-    }
+    },
+    "afterPack": "./electron/after-pack.cjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

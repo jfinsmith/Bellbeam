@@ -6,7 +6,86 @@ PDF markup, takeoff and live collaboration for general contractors on macOS, wit
 
 ![Bellbeam](docs/app-0.2.png)
 
-## Run it
+## Install on a Mac
+
+1. Open the [latest release](https://github.com/jfinsmith/Bellbeam/releases/latest).
+2. Under **Assets**, download the `.dmg` for your Mac:
+   - `Bellbeam-<version>-arm64.dmg` for Apple Silicon (M1 or later)
+   - `Bellbeam-<version>-x64.dmg` for Intel
+
+   Not sure which? Apple menu → About This Mac. "Chip: Apple M…" means Apple Silicon; "Processor: Intel" means Intel.
+3. Open the `.dmg` and drag **Bellbeam** into **Applications**.
+4. Open Bellbeam from Applications. Bellbeam is not yet signed with an Apple Developer ID, so macOS blocks the first launch:
+   - macOS 15 (Sequoia) and later: click **Done** on the warning, open **System Settings → Privacy & Security**, scroll to the message about Bellbeam and click **Open Anyway**.
+   - macOS 14 and earlier: Control-click (right-click) Bellbeam in Applications, choose **Open**, then **Open** again.
+
+   If macOS says the app is damaged, run this once in Terminal and open it again:
+
+   ```bash
+   xattr -cr /Applications/Bellbeam.app
+   ```
+
+You only do this once. After that, Bellbeam updates itself.
+
+## Updates
+
+Bellbeam checks GitHub for a newer release when it starts and every four hours, and on demand from **Bellbeam → Check for Updates…**. When one is available a popup shows the version and what changed:
+
+1. Click **Update now**. The update downloads inside the app and is checked against the checksum GitHub publishes for it.
+2. Click **Restart now**. Bellbeam saves your open work, closes, replaces itself and reopens on the new version. Choose **Resume** on the start screen to pick your drawing back up.
+
+Bellbeam must be in the Applications folder (not run from the `.dmg`) to update itself. If it cannot, the popup offers the download page instead.
+
+### Publishing an update (maintainers)
+
+1. Bump `version` in `package.json` and add a `## <version>` section to `CHANGELOG.md`; that section is what users see in the popup.
+2. Push to `main`. GitHub Actions builds the Apple Silicon and Intel apps and publishes them as release `v<version>`. Installed copies offer it within four hours, or immediately on next launch.
+
+Pushes that do not change the version build the app but do not publish a release.
+
+## Features
+
+**Viewing**
+- Multi-page PDF sets with zoom to cursor (⌘-scroll or pinch), fit width / fit page, pan, drag-and-drop open
+- Sheet index read from title blocks, with automatic hyperlinks between sheets that are saved as real PDF links
+
+**Markup**
+- Pen, highlighter, line, arrow, rectangle, ellipse, polygon, polyline, revision cloud, text, callout, note, eraser
+- 14 review stamps (Approved, Revise & Resubmit, For Construction, As-Built, …)
+- 317 searchable trade symbols in 17 categories
+- Colour, fill, line width, opacity and font size per markup; subject and status workflow
+- Select, multi-select, marquee, move, reshape, nudge, copy/paste, duplicate, undo/redo
+- Photos attached to any markup
+
+**Measurement and takeoff**
+- Calibrate from a known dimension, or pick an architectural, engineering or metric scale; per-page scales
+- Length, polylength, area with perimeter, volume, angle, count
+- Find similar: box one drawn symbol and every matching one across the set is found and counted
+- Markups list: sortable, filterable, with measurement, status, author and date; CSV export
+
+**Cost and documents**
+- Unit costs per takeoff subject, extended costs and estimate total; CSV export
+- Budget with change-order log, revised budget and pending exposure
+- Numbered RFIs, change order requests, punch items, field work orders and NCRs generated from a markup, with a snapshot of the location and field photos
+
+**Revisions and references**
+- Compare against an older revision: changed areas are clouded and overlaid (green added, red removed)
+- Keep spec books and old revisions beside the set as reference documents
+
+**Claude**
+- In-app chat that reads sheets, searches text, places markups and symbols, runs takeoffs, compares revisions, cross-checks specs, drafts documents and prices takeoffs
+- Connector so Claude Desktop can drive the running app
+
+**Collaboration and field**
+- Live sessions through a relay you host: shared PDF, markups, scales, costs and cursors
+- Field mode for iPad and iPhone in the browser: punch pins with trade, description, dictation and photos
+
+**Files and updates**
+- Saved PDFs show markups in any viewer and stay editable in Bellbeam; flattened export
+- Work is autosaved on the device and can be resumed after a crash or restart
+- In-app updates from GitHub Releases
+
+## Build from source
 
 ```bash
 npm install
@@ -16,29 +95,7 @@ npm install
 npm start
 ```
 
-`npm start` builds and opens the desktop app. `npm run dev` serves the same UI in a browser for development, and `npm run dist` produces a `.dmg` in `release/` (run it on a Mac). Every push to `main` also builds an unsigned `.dmg` through GitHub Actions; download it from the run's artifacts.
-
-## What it does
-
-| Area | Details |
-|---|---|
-| Viewer | Multi-page PDFs, zoom to cursor (⌘-scroll / pinch), fit width/page, pan (Space or H), drag-and-drop open |
-| Markup | Pen, highlighter, line, arrow, rectangle, ellipse, polygon, polyline, revision cloud, text, callout, note, 14 review stamps, eraser |
-| Measure | Calibrate from a known dimension, architectural / engineering / metric scale presets, per-page scales, length, polylength, area (with perimeter), volume, angle, count |
-| Symbols | 317 searchable symbols in 17 trade categories |
-| Find similar | Box one drawn symbol and Bellbeam finds every matching one across the set (any 90° rotation) and marks them for the takeoff |
-| Takeoff & estimate | Totals by subject, unit costs per subject, extended costs and an estimate total; CSV export |
-| Budget | Original budget, change-order log (pending / approved / rejected), revised budget and pending exposure |
-| Revision compare | Load an older revision as a reference; changed areas are clouded and overlaid (green = added, red = removed) |
-| Sheet links | Reads sheet numbers from title blocks and hyperlinks every cross-reference; links are saved as real PDF links |
-| Documents | Turn any markup into a numbered RFI, change order request, punch item, field work order or NCR PDF with a snapshot of the location and field photos |
-| Reference documents | Keep spec books and old revisions beside the set for Claude to read and cross-check |
-| Markups list | Sortable, filterable table of every markup with measurement, status, author and date; CSV export |
-| Editing | Select, multi-select, marquee, move, vertex handles, nudge, copy/paste, duplicate, undo/redo, status workflow |
-| Files | Save draws markups into the PDF so any viewer shows them, and keeps them editable when reopened in Bellbeam. Work is also autosaved on the device and can be resumed after a crash |
-| Claude | In-app chat panel, plus a connector so Claude Desktop can drive the app |
-| Collaboration | Live sessions through a relay you host: shared PDF, markups, scales, costs and cursors |
-| Field mode | Big-button touch layout for iPad and iPhone in the browser: punch pins with trade, description, dictation and photos |
+`npm start` builds and opens the desktop app. `npm run dev` serves the same UI in a browser for development, and `npm run dist` produces `.dmg` and `.zip` builds in `release/` (run it on a Mac).
 
 ### Symbol catalog
 
@@ -79,12 +136,12 @@ The relay syncs sessions and also serves the app, so an iPad or iPhone on the sa
 npm run build && npm test
 ```
 
-Drives the built app in Chromium: drawing and measuring, symbol search, Claude's tools, visual search, revision compare, costs, documents, PDF links, save/reopen, autosave recovery, a two-window live session and a touch-tablet punch item. `node test/mcp.cjs` launches the desktop app and exercises the Claude Desktop connector. Both need `playwright` installed.
+`node test/smoke.mjs` drives the built app in Chromium: drawing and measuring, symbol search, Claude's tools, visual search, revision compare, costs, documents, PDF links, save/reopen, autosave recovery, a two-window live session and a touch-tablet punch item. `node test/mcp.cjs` launches the desktop app and exercises the Claude Desktop connector, and `node test/update.cjs` runs the updater against a fake release server (popup, checksum rejection, download, swap, relaunch). All need `playwright`; the last two need a display (`xvfb-run -a npm test` on Linux).
 
 ## Layout
 
 ```
-electron/      desktop shell (window, menus, file dialogs, Claude API calls, Claude Desktop bridge)
+electron/      desktop shell (window, menus, file dialogs, Claude API calls, Claude Desktop bridge, updater)
 mcp/           Claude Desktop connector
 server/        session relay
 src/           the app: viewer.ts, draw.ts, symbols.ts, geometry.ts, analysis.ts, exportpdf.ts, paperwork.ts, assistant.ts, collab.ts, main.ts
@@ -98,5 +155,5 @@ test/          end-to-end smoke test
 - Find similar and revision compare work on pixels. Symbols at odd angles or scales are missed, and revisions must be the same sheet size and not shifted.
 - Field mode is a web app, not a native iOS app; there is no background sync while offline, only on-device autosave.
 - No page thumbnails yet.
-- The `.dmg` is unsigned; macOS will ask you to right-click → Open the first time.
+- Builds are not signed with an Apple Developer ID, so macOS asks for approval on first launch, and updates are verified by checksum and bundle identity rather than by Apple signature. Signing and notarising would remove both limits.
 - Bellbeam is an independent project and is not affiliated with Bluebeam, Inc.
