@@ -15,5 +15,10 @@ contextBridge.exposeInMainWorld('bellbeam', {
   openPath: p => ipcRenderer.invoke('file:openPath', p),
   print: (bytes, name) => ipcRenderer.invoke('file:print', { bytes, name }),
   setDirty: n => ipcRenderer.send('dirty', n),
+  jt: query => ipcRenderer.invoke('jt:call', query),
+  jtSetKey: key => ipcRenderer.invoke('jt:setKey', key),
+  jtHasKey: () => ipcRenderer.invoke('jt:hasKey'),
+  httpGet: url => ipcRenderer.invoke('http:get', url),
+  httpSend: (url, method, headers, bytes) => ipcRenderer.invoke('http:send', { url, method, headers, bytes }),
   onOpenFile: fn => ipcRenderer.on('open-file', (_e, f) => fn(f)),
 });

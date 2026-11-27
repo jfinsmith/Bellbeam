@@ -12,6 +12,8 @@ import { createDocument, DOC_KINDS } from './paperwork';
 import { ui, renderAll } from './viewer';
 import { metaChanged, uid } from './store';
 import { budgetSummary } from './exportpdf';
+import * as jt from './jobtread';
+import { openDocument } from './viewer';
 
 export const toolDefs = () => TOOLS;
 export const MODEL = localStorage.getItem('bb.model') || 'claude-opus-5-5';
@@ -60,6 +62,9 @@ const TOOLS: Anthropic.Tool[] = [
   { name: 'set_unit_costs', description: 'Set unit prices for takeoff subjects so get_takeoff returns extended costs. basis picks which quantity is priced (count = each, length = lf, area = sf, volume = cy when the scale is in feet). Only use prices the user gave you or confirmed.', input_schema: { type: 'object', properties: { costs: { type: 'array', items: { type: 'object', properties: { subject: { type: 'string' }, price: { type: 'number' }, basis: { type: 'string', enum: ['count', 'length', 'area', 'volume'] } }, required: ['subject', 'price'] } } }, required: ['costs'] } },
   { name: 'add_change_order', description: 'Log a change order against the budget.', input_schema: { type: 'object', properties: { title: { type: 'string' }, amount: { type: 'number' }, status: { type: 'string', enum: ['Pending', 'Approved', 'Rejected'] } }, required: ['title', 'amount'] } },
   { name: 'build_sheet_links', description: 'Read each page\'s sheet number from its title block and hyperlink every reference to another sheet (detail and section callouts, "SEE A-501"). Returns the sheet index.', input_schema: { type: 'object', properties: {} } },
+  { name: 'jobtread_search_jobs', description: 'Search the user\'s JobTread jobs by name, number or customer (only works when they have connected JobTread in the JobTread tab). Read-only.', input_schema: { type: 'object', properties: { query: { type: 'string', description: 'Leave empty for the most recent jobs' } } } },
+  { name: 'jobtread_list_files', description: 'List the PDF files on a JobTread job. Read-only.', input_schema: { type: 'object', properties: { job_id: { type: 'string' } }, required: ['job_id'] } },
+  { name: 'jobtread_open_file', description: 'Download a PDF from a JobTread job and open it in a new tab, linked to that job. Sending anything back to JobTread is done by the user from the JobTread tab, not by you.', input_schema: { type: 'object', properties: { job_id: { type: 'string' }, file_id: { type: 'string' } }, required: ['job_id', 'file_id'] } },
   { name: 'go_to', description: 'Scroll the user\'s view to a page, optionally selecting a markup.', input_schema: { type: 'object', properties: { page: { type: 'integer' }, markup_id: { type: 'string' } }, required: ['page'] } },
 ];
 
@@ -68,6 +73,7 @@ const pageIdx = (n: unknown) => { const i = Number(n) - 1; if (!Number.isInteger
 const needDoc = () => { if (!state.pdf) throw new Error('No document is open. Ask the user to open a PDF.'); };
 const isHex = (s: unknown): s is string => typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s);
 
+const jtOrg = () => { const o = localStorage.getItem('bb.jt.org'); if (!o) throw new Error('JobTread is not connected. Ask the user to connect it in the JobTread tab.'); return o; };
 const refOf = (r: unknown): RefDoc | undefined => {
   if (r == null || r === '') return undefined;
   const ref = typeof r === 'number' ? state.refs[r - 1] : state.refs.find(x => x.name.toLowerCase().includes(String(r).toLowerCase()));
@@ -200,6 +206,16 @@ export async function runTool(name: string, input: any): Promise<ToolOut> {
       const n = (state.counters.CO || 0) + 1; state.counters.CO = n;
       state.changeOrders.push({ id: uid(), no: `CO-${String(n).padStart(3, '0')}`, title: String(input.title), amount: input.amount, status: ['Approved', 'Rejected'].includes(input.status) ? input.status : 'Pending' });
       metaChanged(); return JSON.stringify(budgetSummary());
+    }
+    case 'jobtread_search_jobs': { const org = jtOrg(); const r = await jt.findJobs(org, String(input.query || '')); return JSON.stringify({ jobs: r.jobs, more_available: !!r.nextPage }); }
+    case 'jobtread_list_files': { jtOrg(); const r = await jt.jobFiles(String(input.job_id)); return JSON.stringify({ files: r.files.map(f => ({ id: f.id, name: f.name, folder: f.folder, size_mb: +(f.size / 1048576).toFixed(1), created: f.createdAt })), more_available: r.more }); }
+    case 'jobtread_open_file': {
+      const org = jtOrg(), d = await jt.call(jt.Q.jobFiles(String(input.job_id))); if (!d.job) throw new Error('That job is not available.');
+      const f = (d.job.files.nodes as jt.JtFile[]).find(x => x.id === input.file_id); if (!f) throw new Error('No PDF with that file_id on the job; use jobtread_list_files.');
+      if (!f.url) throw new Error('JobTread did not provide a download link for that file.');
+      await openDocument(await jt.download(f.url), f.name);
+      if (!state.jobtread) state.jobtread = { orgId: org, jobId: d.job.id, jobName: d.job.name, jobNumber: d.job.number, fileName: f.name };
+      return JSON.stringify({ opened: f.name, pages: state.pages.length, linked_job: d.job.name });
     }
     case 'build_sheet_links': { needDoc(); const r = await buildSheetLinks(); return JSON.stringify({ links_created: r.links, sheets: r.sheets.map((s, i) => ({ page: i + 1, sheet: s || null })) }); }
     case 'go_to': { needDoc(); const i = pageIdx(input.page), m = input.markup_id && byId(input.markup_id); if (m) { select([m.id]); goToPage(m.page, m.pts[0]); } else goToPage(i); return 'ok'; }

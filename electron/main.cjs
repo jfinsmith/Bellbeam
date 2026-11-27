@@ -116,6 +116,40 @@ ipcMain.handle('claude:create', async (_e, params) => {
   }
 });
 
+/* ---------- JobTread (the grant key stays in the main process, encrypted at rest) ---------- */
+const JT_API = (!app.isPackaged && process.env.BELLBEAM_JT_API) || 'https://api.jobtread.com/pave';
+const jtKeyFile = () => path.join(app.getPath('userData'), 'jobtread.key');
+const jtKey = () => {
+  if (TESTING && process.env.BELLBEAM_JT_TEST_KEY) return process.env.BELLBEAM_JT_TEST_KEY; // test hook, ignored in packaged builds
+  try { return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(fs.readFileSync(jtKeyFile())) : null; } catch { return null; }
+};
+ipcMain.handle('jt:setKey', (_e, key) => {
+  if (!key) { try { fs.unlinkSync(jtKeyFile()); } catch {} return true; }
+  if (!safeStorage.isEncryptionAvailable()) return false;
+  fs.writeFileSync(jtKeyFile(), safeStorage.encryptString(String(key).trim()), { mode: 0o600 }); return true;
+});
+ipcMain.handle('jt:hasKey', () => !!jtKey());
+ipcMain.handle('jt:call', async (_e, query) => {
+  const key = jtKey(); if (!key) return { error: 'Connect to JobTread first.' };
+  try {
+    const res = await net.fetch(JT_API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: { $: { grantKey: key }, ...query } }) });
+    const text = await res.text();
+    if (!res.ok) return { error: text.slice(0, 500) || `JobTread answered ${res.status}` };
+    return { data: JSON.parse(text) };
+  } catch (e) { return { error: `Could not reach JobTread: ${e.message}` }; }
+});
+const webUrl = u => { const url = new URL(String(u)); if (url.protocol !== 'https:' && !(TESTING && url.protocol === 'http:')) throw new Error('Only https addresses are allowed'); return url.toString(); };
+ipcMain.handle('http:get', async (_e, url) => {
+  try { const res = await net.fetch(webUrl(url)); if (!res.ok) return { error: `Download failed (${res.status})` }; return { bytes: new Uint8Array(await res.arrayBuffer()) }; } catch (e) { return { error: e.message }; }
+});
+ipcMain.handle('http:send', async (_e, { url, method, headers, bytes }) => {
+  try {
+    const m = String(method || 'PUT').toUpperCase(); if (m !== 'PUT' && m !== 'POST') throw new Error('Unsupported upload method');
+    const res = await net.fetch(webUrl(url), { method: m, headers: headers || {}, body: Buffer.from(bytes) });
+    return res.ok ? { ok: true } : { error: `storage answered ${res.status}` };
+  } catch (e) { return { error: e.message }; }
+});
+
 /* ---------- Claude Desktop bridge: a token-protected, localhost-only door for mcp/server.mjs ---------- */
 const http = require('node:http'), os = require('node:os'), crypto = require('node:crypto');
 const pending = new Map();

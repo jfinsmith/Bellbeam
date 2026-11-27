@@ -29,6 +29,7 @@ import { ask, resetChat, MODEL } from './assistant';
 import { session, joinSession, leaveSession } from './collab';
 import { samplePdf, sampleSpec } from './sample';
 import { initUpdates } from './updates';
+import { initJobtread, renderJobtread } from './jobtreadui';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -602,7 +603,7 @@ window.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.
 on('tabs', () => { ui.search = { hits: [], cur: -1 }; $('#find-n').textContent = ''; $<HTMLInputElement>('#find').dataset.q = ''; });
 
 /* ---------- show / hide markups ---------- */
-function toggleMarkups() { ui.hideMarkups = !ui.hideMarkups; $('#b-eye').textContent = ui.hideMarkups ? 'Show markups' : 'Hide markups'; if (ui.hideMarkups) select([]); renderAll(); }
+function toggleMarkups() { ui.hideMarkups = !ui.hideMarkups; $('#b-eye').textContent = ui.hideMarkups ? 'Show' : 'Hide'; if (ui.hideMarkups) select([]); renderAll(); }
 $('#b-eye').onclick = toggleMarkups;
 
 /* ---------- right-click menu ---------- */
@@ -722,6 +723,8 @@ window.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && (e.key
 Object.assign(menu, { toggleLeft: () => togglePanel('left'), toggleRight: () => togglePanel('right') });
 
 initUpdates(autosave);
+initJobtread({ load, listed: listedMarkups, locked });
+on('doc', renderJobtread); on('tabs', renderJobtread);
 
 /* ---------- boot ---------- */
 initInteractions(); renderTools(); renderSymbols(); renderProps(); renderList(); renderScale(); renderPages(); renderSession(); introChat(); renderField(); renderTabs();

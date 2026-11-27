@@ -38,5 +38,18 @@ const browser: Bridge = {
   async setKey(k) { sessionStorage.setItem('bb.key', k); return true; },
   async hasKey() { return !!sessionStorage.getItem('bb.key'); },
   onMenu() {}, onOpenFile() {},
-};
+  // JobTread: JobTread's API allows browser requests, so the plain-browser build can call it directly
+  async jt(query: object) {
+    const key = sessionStorage.getItem('bb.jt.key'); if (!key) return { error: 'Connect to JobTread first.' };
+    try {
+      const res = await fetch((window as any).__JT_API || 'https://api.jobtread.com/pave', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: { $: { grantKey: key }, ...query } }) });
+      const text = await res.text(); if (!res.ok) return { error: text.slice(0, 500) || `JobTread answered ${res.status}` };
+      return { data: JSON.parse(text) };
+    } catch (e) { return { error: `Could not reach JobTread: ${(e as Error).message}` }; }
+  },
+  async jtSetKey(k: string) { if (k) sessionStorage.setItem('bb.jt.key', k); else sessionStorage.removeItem('bb.jt.key'); return true; },
+  async jtHasKey() { return !!sessionStorage.getItem('bb.jt.key'); },
+  async httpGet(url: string) { try { const r = await fetch(url); if (!r.ok) return { error: `Download failed (${r.status})` }; return { bytes: new Uint8Array(await r.arrayBuffer()) }; } catch (e) { return { error: (e as Error).message }; } },
+  async httpSend(url: string, method: string, headers: Record<string, string>, bytes: Uint8Array) { try { const r = await fetch(url, { method, headers, body: bytes as BodyInit }); return r.ok ? { ok: true } : { error: `storage answered ${r.status}` }; } catch (e) { return { error: (e as Error).message }; } },
+} as Bridge;
 export const bridge: Bridge = native || browser;

@@ -30,6 +30,7 @@ export const state = {
   changeOrders: [] as ChangeOrder[],
   budget: 0,
   counters: {} as Record<string, number>,
+  jobtread: null as import('./types').JtLink | null,
   links: [] as Link[],
   sheets: [] as string[], // sheet number per page ('' when none found)
   refs: [] as RefDoc[], // reference documents (older revisions, specs); not saved with the file
@@ -116,12 +117,12 @@ export function select(ids: string[], additive = false) {
 export function setTool(t: string) { state.tool = t; emit('tool'); }
 export function resetDoc() {
   state.markups = []; state.selection.clear(); state.scales = {}; state.docScale = null; state.dirty = false;
-  state.costs = {}; state.changeOrders = []; state.budget = 0; state.counters = {}; state.links = []; state.sheets = [];
+  state.costs = {}; state.changeOrders = []; state.budget = 0; state.counters = {}; state.links = []; state.sheets = []; state.jobtread = null;
   undoStack.length = 0; redoStack.length = 0;
 }
 
 /** Everything besides markups that is saved with the file and shared in a session. */
-const META = ['scales', 'docScale', 'costs', 'changeOrders', 'budget', 'counters', 'links', 'sheets'] as const;
+const META = ['scales', 'docScale', 'costs', 'changeOrders', 'budget', 'counters', 'links', 'sheets', 'jobtread'] as const;
 export function docMeta() { const o: any = {}; for (const k of META) o[k] = (state as any)[k]; return o; }
 export function applyMeta(o: any) { if (!o) return; for (const k of META) if (o[k] !== undefined) (state as any)[k] = o[k]; }
 /** Call after changing any meta field so it is saved, re-rendered and synced. */

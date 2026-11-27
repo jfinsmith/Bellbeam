@@ -92,6 +92,12 @@ Pushes that do not change the version build the app but do not publish a release
 - Compare against an older revision: changed areas are clouded and overlaid (green added, red removed)
 - Keep spec books and old revisions beside the set as reference documents
 
+**JobTread**
+- Connect with a grant key; search jobs and open a job's PDF drawings in a tab linked to that job
+- Send the marked-up PDF or a markup report to the job's files
+- Add takeoff quantities to the job budget as a new group, mapped to your JobTread units, cost code and cost type
+- Create JobTread to-dos from markups (punch items, RFIs, review comments), without duplicates
+
 **Claude**
 - In-app chat that reads sheets, searches text, places markups and symbols, runs takeoffs, compares revisions, cross-checks specs, drafts documents and prices takeoffs
 - Connector so Claude Desktop can drive the running app
@@ -133,6 +139,27 @@ Open the Claude tab, add an Anthropic API key (stored encrypted on the Mac, neve
 
 Claude works through the tools in `src/assistant.ts` (view pages, read and search text, place markups and symbols, visual search, revision compare, documents, unit costs, change orders, sheet links). Results that come from reading an image are estimates; Claude marks each item so they can be checked.
 
+### JobTread
+
+Bellbeam connects to [JobTread](https://www.jobtread.com) through JobTread's API.
+
+1. In JobTread, open your profile, choose **Grants** and create a grant. Copy the key; JobTread shows it only once, and it expires after three months without use.
+2. In Bellbeam, open the **JobTread** tab on the right, click **Connect to JobTread** and paste the key. On the Mac app the key is stored encrypted and is only ever used by the app's background process; the page never sees it again.
+3. Search for a job and click one of its PDFs to open it. The tab is now linked to that job. To link a drawing you opened from disk, pick the job and click **Link the open document to this job**. The link is saved with the document.
+
+![JobTread tab](docs/jobtread.png)
+
+With a linked document you can:
+
+| Action | What it creates in JobTread |
+|---|---|
+| Send marked-up PDF | A new file on the job, in the folder you choose. Editable (markups stay editable in Bellbeam) or flattened |
+| Send markup report | A new PDF report file on the job, built from the markups currently shown in the Markups list |
+| Add takeoff to the job budget | One new budget group containing an item per takeoff subject you tick, with quantity, unit, unit cost, cost code and cost type. Only measured and counted items are ticked by default |
+| Create to-dos from markups | One to-do per listed markup, with the sheet, text, status and comments in its description. Markups remember their to-do, so sending again does not duplicate |
+
+Every action shows what it will create and asks before sending. Bellbeam only adds to JobTread: it never edits or deletes existing files, budget items or tasks. If a budget group or to-do is not what you wanted, remove it in JobTread. What you can do depends on the permissions of the grant's user in JobTread.
+
 ### Claude Desktop
 
 With Bellbeam running, Claude Desktop can use the same tools. Add this to Claude Desktop's MCP configuration, with the path to your clone:
@@ -157,7 +184,7 @@ The relay syncs sessions and also serves the app, so an iPad or iPhone on the sa
 npm run build && npm test
 ```
 
-`node test/smoke.mjs` drives the built app in Chromium: drawing and measuring, symbol search, Claude's tools, visual search, revision compare, costs, documents, PDF links, save/reopen, tabs, page reordering/rotation/insertion, combining documents, custom stamps, deep-zoom sharpness and memory release, find, snapping, legend, comments, reports, password-protected PDFs, markups on rotated sheets, the Claude chat loop with a scripted model, autosave recovery, a two-window live session and a touch-tablet punch item. `node test/mcp.cjs` launches the desktop app and exercises the Claude Desktop connector, and `node test/update.cjs` runs the updater against a fake release server (popup, checksum rejection, download, swap, relaunch). All need `playwright`; the last two need a display (`xvfb-run -a npm test` on Linux).
+`node test/smoke.mjs` drives the built app in Chromium: drawing and measuring, symbol search, Claude's tools, visual search, revision compare, costs, documents, PDF links, save/reopen, tabs, page reordering/rotation/insertion, combining documents, custom stamps, deep-zoom sharpness and memory release, find, snapping, legend, comments, reports, password-protected PDFs, markups on rotated sheets, the Claude chat loop with a scripted model, the JobTread flow against a test server that enforces JobTread's published schema, autosave recovery, a two-window live session and a touch-tablet punch item. `node test/mcp.cjs` launches the desktop app and exercises the Claude Desktop connector, and `node test/update.cjs` runs the updater against a fake release server (popup, checksum rejection, download, swap, relaunch). All need `playwright`; the last two need a display (`xvfb-run -a npm test` on Linux).
 
 ## Layout
 
@@ -165,7 +192,7 @@ npm run build && npm test
 electron/      desktop shell (window, menus, file dialogs, Claude API calls, Claude Desktop bridge, updater)
 mcp/           Claude Desktop connector
 server/        session relay
-src/           the app: viewer.ts, draw.ts, symbols.ts, geometry.ts, analysis.ts, exportpdf.ts, paperwork.ts, assistant.ts, collab.ts, main.ts
+src/           the app: jobtread.ts, jtqueries.ts, jobtreadui.ts, viewer.ts, draw.ts, symbols.ts, geometry.ts, analysis.ts, exportpdf.ts, paperwork.ts, assistant.ts, collab.ts, main.ts
 test/          end-to-end smoke test
 ```
 
@@ -178,6 +205,7 @@ test/          end-to-end smoke test
 - No OCR, so text search, sheet links and spec reading need PDFs with real text; scanned sheets only work through Claude looking at the image.
 - Find similar and revision compare work on pixels. Symbols at odd angles or scales are missed, and revisions must be the same sheet size and not shifted.
 - Reordering, rotating, inserting or deleting pages cannot be undone with ⌘Z, works one page at a time, and clears sheet links (run Link sheets again). Documents are locked to one tab while a live session is running.
+- JobTread: one-way sends only. Changes made in JobTread do not flow back into Bellbeam, to-dos are not assigned to anyone, job search may be case-sensitive, and only the 100 newest PDFs of a job are listed. Daily logs, time entries and documents (estimates, invoices) are not covered.
 - The session relay has no accounts or access control; run it on a trusted network.
 - Field mode is a web app, not a native iOS app; there is no background sync while offline, only on-device autosave.
 - Custom stamps and preferences are stored per computer and do not sync.

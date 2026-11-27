@@ -2,6 +2,15 @@
 
 The section for the version in `package.json` becomes the release notes users see in the update popup.
 
+## 1.1.0
+JobTread integration (new JobTread tab on the right)
+- Connect with a JobTread grant key, then search your jobs and open a job's PDF drawings straight into Bellbeam.
+- Send the marked-up PDF, or a markup report, back to the job's files, into the folder you choose.
+- Add takeoff quantities to the job budget as one new group, with your JobTread units, cost code and cost type.
+- Turn markups into JobTread to-dos on the job. Filter the Markups list first to send only punch items or one trade.
+- Claude can search your JobTread jobs and open a job's drawings when you ask.
+- Bellbeam only ever adds to JobTread. It never changes or deletes what is already there.
+
 ## 1.0.0
 Speed and sharpness on large drawings
 - Zooming in deep on big sheets is now sharp: the part of the sheet you are looking at is drawn at full resolution, up to 1600%.

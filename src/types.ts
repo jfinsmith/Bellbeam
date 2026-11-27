@@ -35,6 +35,7 @@ export interface Markup {
   image?: string; // image stamp: PNG/JPEG data URL
   aspect?: number; // image stamp height / width
   comments?: { author: string; text: string; at: string }[];
+  jtTaskId?: string; // JobTread to-do created from this markup
 }
 
 export interface Scale { ppu: number; unit: Unit; label: string }
@@ -56,3 +57,6 @@ export interface RefDoc { name: string; pdf: any; bytes: Uint8Array; pages: { w:
 
 /** A stamp saved in the application (not in any one document). */
 export interface SavedStamp { id: string; name: string; kind: 'text' | 'image'; text?: string; color?: string; sub?: 'none' | 'date' | 'name' | 'name-date'; image?: string; aspect?: number }
+
+/** The JobTread job a document is linked to. Saved with the document. */
+export interface JtLink { orgId: string; jobId: string; jobName: string; jobNumber: string; fileName?: string }

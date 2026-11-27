@@ -14,7 +14,7 @@ const browser = await chromium.launch();
 let failed = false;
 try {
   const page = await browser.newPage({ viewport: { width: 1500, height: 950 }, deviceScaleFactor: shots ? 2 : 1 });
-  const errors = []; page.on('pageerror', e => errors.push(String(e))); page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  const errors = []; page.on('pageerror', e => errors.push(String(e))); page.on('console', m => { if (m.type() === 'error' && !/status of 400/.test(m.text())) errors.push(m.text()); }); // 400s are the deliberate wrong-key check
   await page.goto('http://localhost:4317/');
   await page.click('#b-sample');
   await page.waitForSelector('.page canvas[data-s]');
@@ -259,6 +259,49 @@ try {
     await page.waitForFunction(() => __bb.state.fileName !== 'Locked.pdf'); if (await ev(() => __bb.state.fileName) !== keep.name) await page.locator('.tab').nth(tabsBefore - 1).click();
     await page.waitForFunction(n => __bb.state.fileName === n, keep.name);
   }
+  // ---- JobTread: connect, browse, link, send PDF, budget and to-dos (against a server that enforces JobTread's schema) ----
+  const { startMock } = await import('./jobtread-mock.mjs');
+  const jtm = await startMock({ pdf: Buffer.from(await ev(async () => Array.from(await __bb.samplePdf()))) });
+  await page.evaluate(u => { window.__JT_API = u + '/pave'; }, jtm.url);
+  await page.click('#right [data-tab=jobtread]');
+  const jtConnect = async key => { await page.click('[data-jt=connect]'); await page.fill('.modal input', key); await page.click('.modal .primary'); };
+  await jtConnect('wrong-key'); await page.waitForFunction(() => /invalid or expired/.test(document.querySelector('#p-jobtread').textContent));
+  assert.equal(await ev(() => sessionStorage.getItem('bb.jt.key')), null, 'a rejected key is not kept');
+  await jtConnect('test-key'); await page.waitForFunction(() => document.querySelectorAll('[data-jt-job]').length === 3);
+  assert.ok((await page.textContent('#p-jobtread')).includes('Justin Tester') && (await page.textContent('#p-jobtread')).includes('Acme Builders'));
+  await page.fill('[data-jt=search]', 'river'); await page.waitForFunction(() => document.querySelectorAll('[data-jt-job]').length === 1);
+  await page.fill('[data-jt=search]', ''); await page.waitForFunction(() => document.querySelectorAll('[data-jt-job]').length === 3);
+  await page.click('[data-jt-job=job00000001]'); await page.waitForSelector('[data-jt-file]');
+  await page.click('[data-jt=link]'); assert.equal(await ev(() => __bb.state.jobtread?.jobNumber), '1042', 'open document linked to the job');
+  await page.click('[data-jt=send-pdf]'); await page.selectOption('.modal select >> nth=0', 'Plans'); await page.click('.modal .primary');
+  await page.waitForFunction(() => /Sent to JobTread/.test(document.querySelector('#toast')?.textContent || ''));
+  const sent = jtm.log.files[0];
+  assert.ok(sent.name.endsWith('(marked up).pdf') && sent.folder === 'Plans' && sent.jobId === 'job00000001' && sent.bytes.subarray(0, 5).toString() === '%PDF-' && sent.bytes.length > 20000, 'marked-up PDF uploaded to the job folder');
+  await page.click('[data-jt=send-budget]'); await page.waitForSelector('.modal.xwide');
+  const areaRow = await ev(() => { const i = [...document.querySelectorAll('.modal [data-k=name]')].findIndex(x => x.value === 'Area'); return { i, unit: document.querySelector(`.modal [data-r="${i}"][data-k=unit]`).value, cost: document.querySelector(`.modal [data-r="${i}"][data-k=cost]`).value }; });
+  assert.deepEqual([areaRow.unit, areaRow.cost], ['u2', '4.5'], 'square feet matched to the JobTread unit and the unit cost carried over');
+  await page.selectOption('.modal [data-g=code]', 'cc1'); await page.selectOption('.modal [data-g=type]', 'ct1'); await page.click('.modal .primary');
+  await page.waitForFunction(() => /item\(s\) to the job budget/.test(document.querySelector('#toast')?.textContent || ''));
+  const grp = jtm.log.groups[0], areaLine = grp.lineItems.find(l => l.name === 'Area');
+  assert.equal(grp.jobId, 'job00000001'); assert.deepEqual([areaLine.quantity, areaLine.unitCost, areaLine.unitId, areaLine.costCodeId, areaLine.costTypeId, areaLine._type], [624, 4.5, 'u2', 'cc1', 'ct1', 'costItem']);
+  console.log('JobTread budget group:', grp.name, '|', grp.lineItems.map(l => l.name).join(', '));
+  assert.ok(!grp.lineItems.some(l => /ACME|seal|Stamp|RFI|Revision/.test(l.name)), 'stamps and review markups are not sent to the budget by default');
+  await page.fill('#l-q', 'GFCI Receptacle'); await page.click('[data-jt=send-todos]'); await page.waitForSelector('.modal textarea'); await page.click('.modal .primary');
+  await page.waitForFunction(() => /to-do\(s\) created/.test(document.querySelector('#toast')?.textContent || ''));
+  assert.equal(jtm.log.tasks.length, 2); assert.ok(jtm.log.tasks.every(t => t.isToDo === true && t.notify === false && t.targetType === 'job' && /Sheet A-101|Page 1/.test(t.description)));
+  assert.equal(await ev(() => __bb.state.markups.filter(m => m.jtTaskId).length), 2, 'markups remember their to-do');
+  await page.click('[data-jt=send-todos]'); await page.waitForFunction(() => /already a JobTread to-do/.test(document.querySelector('#toast')?.textContent || '')); assert.equal(jtm.log.tasks.length, 2, 'no duplicate to-dos');
+  await page.fill('#l-q', '');
+  if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/jobtread.png` }); }
+  await page.click('[data-jt-file=file00000001]'); await page.waitForFunction(() => __bb.state.fileName === 'A-101 Floor Plan.pdf' && __bb.state.pages.length === 2);
+  assert.equal(await ev(() => __bb.state.jobtread?.jobId), 'job00000001', 'a drawing opened from JobTread is linked to its job');
+  const jtTools = await run('jobtread_search_jobs', { query: 'garage' }); assert.equal(jtTools.jobs[0].number, '1039', 'Claude can search jobs');
+  await page.locator('.tab.on [data-tab-x]').click(); await page.waitForFunction(() => __bb.state.fileName !== 'A-101 Floor Plan.pdf');
+  if (await ev(() => __bb.state.fileName) !== keep.name) await page.locator('.tab').nth(tabsBefore - 1).click();
+  await page.waitForFunction(n => __bb.state.fileName === n, keep.name);
+  assert.ok(jtm.log.queries.every(q => q.$.grantKey === 'test-key'), 'every request carried the key in the query input');
+  await page.click('[data-jt=disconnect]'); await page.waitForSelector('[data-jt=connect]'); assert.equal(await ev(() => sessionStorage.getItem('bb.jt.key')), null, 'disconnect removes the key');
+  jtm.close(); console.log('JobTread flow: ok (', jtm.log.queries.length, 'schema-checked requests )');
   // ---- symbol catalog integrity ----
   const symInfo = await ev(() => ({ n: __bb.SYMBOLS.length, ids: new Set(__bb.SYMBOLS.map(s => s.id)).size, names: new Set(__bb.SYMBOLS.map(s => s.cat + '|' + s.name)).size }));
   assert.equal(symInfo.ids, symInfo.n, 'every symbol id is unique'); assert.equal(symInfo.names, symInfo.n, 'no duplicate symbol names within a category');
@@ -300,6 +343,6 @@ try {
   console.log('field mode punch: ok');
   assert.deepEqual(errors, [], 'no console errors');
   console.log('ALL PASSED');
-} catch (e) { failed = true; console.error('FAILED:', e.message); }
+} catch (e) { failed = true; console.error('FAILED:', e.message, (e.stack || '').split('\n').filter(l => l.includes('smoke.mjs')).slice(0, 2).join(' ')); }
 await browser.close(); vite.kill(); relay.kill();
 process.exit(failed ? 1 : 0);
