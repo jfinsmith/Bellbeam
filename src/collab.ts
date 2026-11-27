@@ -31,6 +31,13 @@ export async function joinSession(server: string, room: string, name: string) {
       else { lastScale = scaleState(); sendMsg({ t: 'scale', scale: JSON.parse(lastScale) }); }
       ready = true;
       toast(`Joined session ${room}`);
+    } else if (m.t === 'pdf') {
+      // the host's drawing finished uploading after we joined: fetch it, then ask for the current markups
+      if (!state.pdf) { const r = await fetch(`${httpBase}/rooms/${room}/pdf`); await openDocument(new Uint8Array(await r.arrayBuffer()), m.pdfName || 'session.pdf'); sendMsg({ t: 'sync' }); }
+    } else if (m.t === 'state') {
+      state.markups = []; applyRemote(m.markups as Markup[], []);
+      if (m.scale) { applyMeta(m.scale); lastScale = scaleState(); emit('markups'); emit('doc'); }
+    } else if (!state.pdf && (m.t === 'put' || m.t === 'del' || m.t === 'scale')) { /* nothing open yet; the state arrives with the drawing */
     } else if (m.t === 'put') applyRemote(m.markups as Markup[], []);
     else if (m.t === 'del') applyRemote([], m.ids);
     else if (m.t === 'scale') { applyMeta(m.scale); lastScale = scaleState(); emit('markups'); emit('doc'); }

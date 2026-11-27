@@ -35,7 +35,7 @@ Working style
 - Never invent prices, quantities or contract terms. Ask for unit costs you were not given.
 - Keep replies short and practical. After making changes, say what you added and where. Do not delete or overwrite the user's existing markups unless asked.`;
 
-const MARKUP_TYPES: MarkupType[] = ['line', 'arrow', 'rect', 'ellipse', 'polygon', 'polyline', 'cloud', 'text', 'callout', 'note', 'stamp', 'symbol', 'count', 'highlight', 'm-length', 'm-polylength', 'm-area', 'm-volume', 'm-angle'];
+const MARKUP_TYPES: MarkupType[] = ['legend', 'line', 'arrow', 'rect', 'ellipse', 'polygon', 'polyline', 'cloud', 'text', 'callout', 'note', 'stamp', 'symbol', 'count', 'highlight', 'm-length', 'm-polylength', 'm-area', 'm-volume', 'm-angle'];
 
 const TOOLS: Anthropic.Tool[] = [
   { name: 'get_document_info', description: 'File name, page count, each page\'s size in points and scale, the page the user is looking at, their current selection, and markup counts.', input_schema: { type: 'object', properties: {} } },
@@ -43,7 +43,7 @@ const TOOLS: Anthropic.Tool[] = [
   { name: 'get_page_text', description: 'Extract the text of a page (notes, schedules, title block, specs).', input_schema: { type: 'object', properties: { page: { type: 'integer' }, reference: { type: 'string', description: 'Name of a loaded reference document (older revision, spec book) to read instead of the open set' } }, required: ['page'] } },
   { name: 'find_text', description: 'Search the document text. Returns each hit with its page and bounding box in page points, so markups can be placed exactly on it.', input_schema: { type: 'object', properties: { query: { type: 'string' }, page: { type: 'integer', description: 'Limit to one page' }, reference: { type: 'string', description: 'Name of a loaded reference document (older revision, spec book) to read instead of the open set' } }, required: ['query'] } },
   { name: 'list_markups', description: 'List markups with id, type, subject, page, text, measurement, status and position. Filter by page, subject or status.', input_schema: { type: 'object', properties: { page: { type: 'integer' }, subject: { type: 'string' }, status: { type: 'string' } } } },
-  { name: 'add_markups', description: 'Add one or more markups. Points are [x, y] pairs in page points. rect / ellipse / cloud take two opposite corners; line, arrow and m-length take two points; polygon, polyline, m-polylength, m-area and m-volume take three or more; m-angle takes three (vertex in the middle); text, note, stamp, symbol and count take one point; callout takes the arrow tip then the text position.', input_schema: { type: 'object', properties: { markups: { type: 'array', items: { type: 'object', properties: {
+  { name: 'add_markups', description: 'Add one or more markups. Points are [x, y] pairs in page points. rect / ellipse / cloud take two opposite corners; line, arrow and m-length take two points; polygon, polyline, m-polylength, m-area and m-volume take three or more; m-angle takes three (vertex in the middle); text, note, stamp, symbol, count and legend (a live key of everything marked on that page, placed by its top-left corner) take one point; callout takes the arrow tip then the text position.', input_schema: { type: 'object', properties: { markups: { type: 'array', items: { type: 'object', properties: {
     type: { type: 'string', enum: MARKUP_TYPES }, page: { type: 'integer' }, points: { type: 'array', items: { type: 'array', items: { type: 'number' } } },
     text: { type: 'string', description: 'Text, note body, stamp wording, or symbol label' }, subject: { type: 'string' }, color: { type: 'string', description: 'Hex colour such as #e11d48' }, fill: { type: 'string' },
     width: { type: 'number' }, font_size: { type: 'number' }, symbol_id: { type: 'string', description: 'From search_symbols; required for type symbol' }, size: { type: 'number', description: 'Symbol or stamp size in points' },
@@ -131,7 +131,7 @@ export async function runTool(name: string, input: any): Promise<ToolOut> {
           if (!MARKUP_TYPES.includes(it.type)) throw new Error(`unknown type ${it.type}`);
           const i = pageIdx(it.page), pg = state.pages[i];
           const pts: Pt[] = (Array.isArray(it.points) ? it.points : []).map((p: any) => { if (!Array.isArray(p) || typeof p[0] !== 'number' || typeof p[1] !== 'number') throw new Error('points must be [x, y] number pairs'); return [p[0], p[1]] as Pt; });
-          const need = ['text', 'note', 'stamp', 'symbol', 'count'].includes(it.type) ? 1 : ['polygon', 'm-area', 'm-volume', 'm-angle'].includes(it.type) ? 3 : 2;
+          const need = ['text', 'note', 'stamp', 'symbol', 'count', 'legend'].includes(it.type) ? 1 : ['polygon', 'm-area', 'm-volume', 'm-angle'].includes(it.type) ? 3 : 2;
           if (pts.length < need) throw new Error(`${it.type} needs at least ${need} point(s)`);
           if (pts.some(p => p[0] < -50 || p[1] < -50 || p[0] > pg.w + 50 || p[1] > pg.h + 50)) throw new Error(`points fall outside the ${Math.round(pg.w)}×${Math.round(pg.h)} pt page`);
           const extra: Partial<Markup> = { author: 'Claude' };
@@ -213,16 +213,18 @@ export const resetChat = () => { history.length = 0; };
 
 /** One user turn: loops request → tool calls → results until Claude finishes. */
 export async function ask(prompt: string, ev: ChatEvents, signal: { cancelled: boolean }) {
+  const start = history.length; // if the turn cannot finish cleanly, drop it so the next request is not left with half a tool exchange
+  const rollback = () => { history.length = start; };
   history.push({ role: 'user', content: prompt });
   for (let turn = 0; turn < 40; turn++) {
     if (signal.cancelled) return;
     const res = await bridge.claude({ model: MODEL, max_tokens: 16000, system: SYSTEM, tools: TOOLS, messages: history, thinking: { type: 'adaptive' }, output_config: { effort: 'medium' }, cache_control: { type: 'ephemeral' } }) as Anthropic.Message & { error?: string };
-    if (res.error) { history.pop(); ev.error(res.error); return; }
+    if (res.error) { rollback(); ev.error(res.error); return; }
     history.push({ role: 'assistant', content: res.content as Anthropic.ContentBlockParam[] });
     for (const b of res.content) if (b.type === 'text' && b.text.trim()) ev.text(b.text);
-    if (res.stop_reason === 'refusal') { ev.error('Claude declined this request.'); return; }
+    if (res.stop_reason === 'refusal') { rollback(); ev.error('Claude declined this request.'); return; }
     if (res.stop_reason === 'pause_turn') continue;
-    if (res.stop_reason === 'max_tokens') { ev.error('The reply was cut off at the length limit. Ask Claude to continue.'); return; }
+    if (res.stop_reason === 'max_tokens') { rollback(); ev.error('The reply was cut off at the length limit. Try a narrower request.'); return; }
     const calls = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
     if (!calls.length) return;
     const results: Anthropic.ToolResultBlockParam[] = [];

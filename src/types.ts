@@ -2,7 +2,7 @@ export type Pt = [number, number];
 
 export type MarkupType =
   | 'pen' | 'highlight' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'polygon' | 'polyline' | 'cloud'
-  | 'text' | 'callout' | 'note' | 'stamp' | 'symbol' | 'count'
+  | 'text' | 'callout' | 'note' | 'stamp' | 'symbol' | 'count' | 'legend'
   | 'm-length' | 'm-polylength' | 'm-area' | 'm-volume' | 'm-angle';
 
 export interface Style {
@@ -34,6 +34,7 @@ export interface Markup {
   sub?: string; // stamp second line (date, name)
   image?: string; // image stamp: PNG/JPEG data URL
   aspect?: number; // image stamp height / width
+  comments?: { author: string; text: string; at: string }[];
 }
 
 export interface Scale { ppu: number; unit: Unit; label: string }
@@ -41,7 +42,7 @@ export type Unit = 'ft' | 'in' | 'yd' | 'm' | 'cm' | 'mm';
 
 /** Renderer-neutral drawing primitive, consumed by both the SVG overlay and the PDF flattener. */
 export type Prim =
-  | { k: 'p'; d: string; stroke?: string; fill?: string; w?: number; o?: number; fo?: number; dash?: number[] }
+  | { k: 'p'; d: string; stroke?: string; fill?: string; w?: number; o?: number; fo?: number; dash?: number[]; mul?: boolean }
   | { k: 'i'; x: number; y: number; w: number; h: number; href: string; o?: number }
   | { k: 't'; x: number; y: number; s: string; size: number; color: string; anchor?: 0 | 1 | 2; bold?: boolean };
 

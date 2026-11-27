@@ -2,6 +2,33 @@
 
 The section for the version in `package.json` becomes the release notes users see in the update popup.
 
+## 1.0.0
+Speed and sharpness on large drawings
+- Zooming in deep on big sheets is now sharp: the part of the sheet you are looking at is drawn at full resolution, up to 1600%.
+- Large sets use far less memory: pages you have scrolled past release their images.
+- Zoom stays locked on the spot under the pointer, and each mouse-wheel click zooms by a steady step. New preference: let the plain mouse wheel zoom.
+- Drawings that do not embed their fonts now display with the correct text.
+
+New tools
+- Find text in the whole document (⌘F), with every hit highlighted.
+- Snapping: new points snap onto the corners of existing markups, so shapes close and measurements chain exactly. Hold ⌥ to turn it off.
+- Legend: a live key of everything counted and measured on a sheet, with totals.
+- Markup report: a printable PDF of markups with a snapshot of each location. Filter the list first for a punch list, one trade or one status.
+- Right-click menu on markups and on the page: duplicate, copy to all pages, bring forward or back, set status, create an RFI or punch item.
+- Comments and replies on any markup.
+- "Subject" for new markups, so counts and measurements are filed under your own names (for example "Type A fixture").
+- Hide or show all markups, Print, recent files on the start screen, preferences, and a keyboard shortcut sheet.
+
+Reliability
+- Bellbeam warns before closing a window with unsaved changes.
+- Password-protected PDFs open after asking for the password.
+- Saving or exporting now reports a clear message if it cannot finish, instead of failing silently.
+- Live sessions: someone who joins while the drawing is still uploading now receives it.
+- Claude: a failed or interrupted request no longer breaks the rest of the conversation.
+- Highlighter no longer hides the text underneath, on screen or in the saved PDF.
+- CSV exports open correctly in Excel, including symbols such as ².
+- The toolbar wraps on smaller windows so no buttons are cut off.
+
 ## 0.4.0
 - Document tabs: opening or dropping a PDF now opens it in its own tab instead of replacing what you had open. Drag tabs to reorder; ⌘W closes a tab.
 - Pages sidebar with thumbnails: drag pages to reorder, and rotate, duplicate, delete, or copy a page to a new document.

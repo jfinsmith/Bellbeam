@@ -1,10 +1,11 @@
 // End-to-end smoke test: serves the built app, drives it in Chromium, and checks the core flows.
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright'); // dev machine: npm i -D playwright
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 
+const ROOM = 'smoke-' + Date.now().toString(36);
 const shots = process.env.SHOTS || '';
 const vite = spawn('npx', ['vite', 'preview', '--port', '4317', '--strictPort'], { stdio: 'ignore' });
 const relay = spawn('node', ['server/relay.mjs'], { stdio: 'ignore', env: { ...process.env, PORT: '8799' } });
@@ -75,7 +76,7 @@ try {
   // real-time session between two windows
   const p2 = await browser.newPage({ viewport: { width: 1300, height: 800 } });
   await p2.goto('http://localhost:4317/');
-  for (const p of [page, p2]) { await p.click('#right [data-tab=session]'); await p.fill('#s-srv', 'ws://localhost:8799'); await p.fill('#s-room', 'smoke-test'); }
+  for (const p of [page, p2]) { await p.click('#right [data-tab=session]'); await p.fill('#s-srv', 'ws://localhost:8799'); await p.fill('#s-room', ROOM); }
   await page.click('[data-s=start]'); await page.waitForSelector('[data-s=leave]');
   await p2.click('[data-s=join]'); await p2.waitForSelector('.page canvas[data-s]', { timeout: 15000 });
   await p2.waitForFunction(k => __bb.state.markups.length === k, n);
@@ -186,7 +187,98 @@ try {
   await page.selectOption('#stamp-sel', 'custom:seal'); await page.mouse.click(pbx.x + pbx.width * 0.3, pbx.y + pbx.height * 0.75);
   assert.ok(await ev(() => __bb.state.markups[__bb.state.markups.length - 1].image?.startsWith('data:image/png')), 'image stamp placed');
   fs.writeFileSync('/tmp/bb-stamps.pdf', Buffer.from(await ev(async () => Array.from(await __bb.buildPdf(false)))));
-  if (shots) { await ev(() => __bb.setTool('select')); await page.click('#left [data-tab=pages]'); await page.waitForTimeout(700); await page.screenshot({ path: `${shots}/tabs.png` }); }
+
+  // ---- 1.0: sharp deep zoom, memory release, zoom anchoring ----
+  await page.click('#left [data-tab=tools]'); await ev(() => __bb.setTool('select'));
+  const vb = await page.locator('#viewport').boundingBox(), cxm = vb.x + vb.width * 0.4, cym = vb.y + vb.height * 0.4;
+  const under = () => page.evaluate(([x, y]) => { const el = document.querySelector('.page'), r = el.getBoundingClientRect(); return [(x - r.left) / __bb.state.zoom, (y - r.top) / __bb.state.zoom]; }, [cxm, cym]);
+  await page.mouse.move(cxm, cym); const pt0 = await under(), z0 = await ev(() => __bb.state.zoom);
+  await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.keyboard.up('Control');
+  assert.ok(Math.abs(await ev(() => __bb.state.zoom) / z0 - 1.2) < 0.01, 'one wheel click zooms by a steady 20%');
+  for (let k = 0; k < 12; k++) { await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.keyboard.up('Control'); }
+  const pt1 = await under(), zBig = await ev(() => __bb.state.zoom);
+  assert.ok(Math.abs(pt1[0] - pt0[0]) < 1.5 && Math.abs(pt1[1] - pt0[1]) < 1.5, `the point under the pointer stays put while zooming (${pt0.map(Math.round)} -> ${pt1.map(Math.round)})`);
+  await page.waitForFunction(() => { const h = document.querySelector('.page canvas.hi'); return h && h.style.display === 'block' && h.width > 0; });
+  const sharp = await ev(() => { const h = document.querySelector('.page canvas.hi'), b = document.querySelector('.page canvas'); return { tile: h.width / parseFloat(h.style.width), base: b.width / parseFloat(getComputedStyle(b).width), basePx: b.width * b.height, tilePx: h.width * h.height }; });
+  console.log(`zoom ${Math.round(zBig * 100)}%: whole-page bitmap ${sharp.base.toFixed(2)} px/px, visible-area tile ${sharp.tile.toFixed(2)} px/px`);
+  assert.ok(sharp.tile > 0.98 && sharp.base < 0.6 && sharp.basePx <= 12.6e6 && sharp.tilePx < 30e6, 'deep zoom is drawn at full resolution without a giant bitmap');
+  assert.equal(await ev(() => [...document.querySelectorAll('.page')].slice(1).every(p => p.querySelector('canvas').width === 0 && !p.querySelector('svg').innerHTML)), true, 'pages scrolled away release their bitmaps');
+  await page.keyboard.press('ControlOrMeta+0'); await page.waitForTimeout(400);
+  // ---- find text ----
+  await page.fill('#find', 'gfci'); await page.press('#find', 'Enter'); await page.waitForFunction(() => /^1\/\d+$/.test(document.querySelector('#find-n').textContent));
+  const found = await page.textContent('#find-n'); await page.press('#find', 'Enter'); assert.ok((await page.textContent('#find-n')).startsWith('2/'), 'Enter steps to the next hit');
+  console.log('find "gfci":', found); await page.press('#find', 'Escape');
+  // ---- snapping, default subject, legend, comments, context menu, hide ----
+  await page.keyboard.press('ControlOrMeta+0'); await page.waitForTimeout(300);
+  const pb1 = await page.locator('.page').first().boundingBox(), z1 = await ev(() => __bb.state.zoom), at1 = (x, y) => [pb1.x + x * z1, pb1.y + y * z1];
+  await page.click('#right [data-tab=props]'); await ev(() => __bb.setTool('select')); await page.keyboard.press('Escape');
+  await page.fill('[data-k=defsubject]', 'North wall'); await page.press('[data-k=defsubject]', 'Tab');
+  await page.keyboard.press('m'); let [sx1, sy1] = at1(153, 183), [sx2, sy2] = at1(579, 177);
+  await page.mouse.move(sx1, sy1); await page.mouse.down(); await page.mouse.move(sx2, sy2, { steps: 6 }); await page.mouse.up();
+  const snapped = await ev(() => { const m = __bb.state.markups[__bb.state.markups.length - 1]; return { subject: m.subject, pts: m.pts.map(p => p.map(Math.round)) }; });
+  assert.deepEqual(snapped, { subject: 'North wall', pts: [[150, 180], [582, 180]] }, 'ends snap onto the corners of the existing area, and the default subject is used');
+  await page.fill('[data-k=defsubject]', ''); await page.press('[data-k=defsubject]', 'Tab');
+  await run('add_markups', { markups: [{ type: 'legend', page: 1, points: [[1420, 420]] }] });
+  const legendText = await ev(() => [...document.querySelectorAll('.page svg [data-id]')].pop().textContent);
+  assert.ok(/LEGEND/.test(legendText) && /Area624 sf/.test(legendText) && /North wall24'-0"/.test(legendText) && /GFCI Receptacle2 ea/.test(legendText), 'legend lists what is on the page with live totals: ' + legendText);
+  await ev(() => __bb.setTool('select')); const [gx, gy] = at1(300, 420);
+  await page.mouse.click(gx, gy, { button: 'right' }); await page.waitForSelector('.ctx');
+  const countBefore = await ev(() => __bb.state.markups.length), samePages = await ev(() => __bb.state.pages.filter(p => Math.abs(p.w - __bb.state.pages[0].w) < 2).length - 1);
+  await page.click('.ctx >> text=Copy to all pages'); assert.equal(await ev(() => __bb.state.markups.length), countBefore + samePages, 'copy to all pages');
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.mouse.click(gx, gy); await page.fill('#cmt', 'Confirm finish with architect'); await page.press('#cmt', 'Enter');
+  assert.equal(await ev(() => __bb.state.markups.find(m => m.comments)?.comments[0].text), 'Confirm finish with architect');
+  await page.click('#b-eye'); assert.equal(await page.locator('.page svg [data-id]').count(), 0, 'hide markups'); await page.click('#b-eye'); assert.ok(await page.locator('.page svg [data-id]').count() > 3);
+  if (shots) { await page.click('#left [data-tab=pages]'); await page.waitForTimeout(900); await page.screenshot({ path: `${shots}/app-1.0.png` }); await page.setViewportSize({ width: 1100, height: 760 }); await page.waitForTimeout(300); await page.screenshot({ path: '/tmp/bb-narrow.png' }); await page.setViewportSize({ width: 1500, height: 950 }); await page.click('#right [data-tab=props]'); }
+  // ---- markup report ----
+  const [repDl] = await Promise.all([page.waitForEvent('download'), (async () => { await page.selectOption('#b-export', 'report'); await page.waitForSelector('.modal input'); await page.click('.modal .primary'); })()]);
+  await repDl.saveAs('/tmp/bb-report.pdf'); const rep = await PDFDocument.load(fs.readFileSync('/tmp/bb-report.pdf')); assert.ok(rep.getPageCount() >= 1 && fs.statSync('/tmp/bb-report.pdf').size > 20000, 'report has snapshots');
+  // ---- markups on a rotated sheet land in the right place in the saved PDF ----
+  await ev(async () => { await __bb.load(await __bb.samplePdf(), 'Rotated.pdf'); await __bb.rotatePage(0, 90); });
+  await run('add_markups', { markups: [{ type: 'rect', page: 1, points: [[100, 100], [400, 300]], color: '#2563eb' }, { type: 'text', page: 1, points: [[120, 200]], text: 'UPRIGHT TEXT', font_size: 30 }, { type: 'm-length', page: 1, points: [[100, 400], [700, 400]] }, { type: 'stamp', page: 1, points: [[600, 900]], text: 'REVIEWED', size: 40 }, { type: 'highlight', page: 1, points: [[100, 600], [600, 600]] }] });
+  fs.writeFileSync('/tmp/bb-rotated.pdf', Buffer.from(await ev(async () => Array.from(await __bb.buildPdf(false)))));
+  if (shots) { await page.keyboard.press('ControlOrMeta+0'); await page.waitForTimeout(600); await page.locator('.page').first().screenshot({ path: '/tmp/bb-rotated-app.png' }); }
+  page.once('dialog', d => d.accept()); await page.locator('.tab.on [data-tab-x]').click(); await page.waitForFunction(n => __bb.state.fileName === n, keep.name).catch(async () => { await page.locator('.tab').nth(tabsBefore - 1).click(); });
+  await page.waitForFunction(n => __bb.state.fileName === n, keep.name);
+  // ---- password-protected PDFs: prompt to open, and a plain refusal instead of a corrupt save ----
+  let locked = null;
+  try {
+    fs.writeFileSync('/tmp/bb-plain.pdf', Buffer.from(await ev(async () => Array.from(await __bb.samplePdf()))));
+    execFileSync('python3', ['-c', "from pypdf import PdfReader, PdfWriter\nw = PdfWriter(clone_from=PdfReader('/tmp/bb-plain.pdf'))\nw.encrypt('plans2026', algorithm='RC4-128')\nw.write('/tmp/bb-locked.pdf')"]);
+    locked = Array.from(fs.readFileSync('/tmp/bb-locked.pdf'));
+  } catch { console.log('password test skipped (pypdf not available)'); }
+  if (locked) {
+    const opening = page.evaluate(b => __bb.load(new Uint8Array(b), 'Locked.pdf'), locked);
+    await page.waitForSelector('.modal input[type=password]'); await page.fill('.modal input', 'wrong'); await page.click('.modal .primary');
+    await page.waitForFunction(() => /Wrong password/.test(document.querySelector('.modal h3')?.textContent || '')); await page.fill('.modal input', 'plans2026'); await page.click('.modal .primary');
+    await opening; await page.waitForFunction(() => __bb.state.fileName === 'Locked.pdf' && __bb.state.pages.length === 2);
+    await run('add_markups', { markups: [{ type: 'rect', page: 1, points: [[100, 100], [200, 200]] }] });
+    await page.click('#b-save'); await page.waitForFunction(() => /password-protected/.test(document.querySelector('#toast')?.textContent || ''));
+    console.log('password PDF: opens after prompt; save refused with a clear message');
+    page.once('dialog', d => d.accept()); await page.locator('.tab.on [data-tab-x]').click();
+    await page.waitForFunction(() => __bb.state.fileName !== 'Locked.pdf'); if (await ev(() => __bb.state.fileName) !== keep.name) await page.locator('.tab').nth(tabsBefore - 1).click();
+    await page.waitForFunction(n => __bb.state.fileName === n, keep.name);
+  }
+  // ---- symbol catalog integrity ----
+  const symInfo = await ev(() => ({ n: __bb.SYMBOLS.length, ids: new Set(__bb.SYMBOLS.map(s => s.id)).size, names: new Set(__bb.SYMBOLS.map(s => s.cat + '|' + s.name)).size }));
+  assert.equal(symInfo.ids, symInfo.n, 'every symbol id is unique'); assert.equal(symInfo.names, symInfo.n, 'no duplicate symbol names within a category');
+  // ---- Claude chat loop with a scripted model: tools run, and a failed turn leaves no broken history ----
+  const chat = await ev(async () => {
+    const real = __bb.bridge.claude, calls = [], said = [], errs = []; __bb.resetChat();
+    const script = [
+      { content: [{ type: 'text', text: 'Checking.' }, { type: 'tool_use', id: 't1', name: 'get_document_info', input: {} }], stop_reason: 'tool_use' },
+      { error: 'Rate limited' },
+      { content: [{ type: 'tool_use', id: 't2', name: 'find_text', input: { query: 'GFCI' } }], stop_reason: 'tool_use' },
+      { content: [{ type: 'text', text: 'Found the GFCI notes.' }], stop_reason: 'end_turn' },
+    ];
+    __bb.bridge.claude = async p => { calls.push(JSON.parse(JSON.stringify(p.messages))); return script.shift(); };
+    const evs = { text: s => said.push(s), tool: () => {}, error: s => errs.push(s) };
+    await __bb.ask('first', evs, { cancelled: false }); await __bb.ask('second', evs, { cancelled: false });
+    __bb.bridge.claude = real; __bb.resetChat();
+    return { said, errs, third: calls[2].map(m => m.role + ':' + (typeof m.content === 'string' ? m.content : m.content.map(c => c.type).join('+'))), toolResult: calls[3][2].content[0].content.slice(0, 60) };
+  });
+  assert.deepEqual(chat.errs, ['Rate limited']); assert.deepEqual(chat.third, ['user:second'], 'the failed turn was rolled back completely');
+  assert.ok(chat.said.includes('Found the GFCI notes.') && /"total":\d+/.test(chat.toolResult), 'tool results flow back to the model');
   // autosave → reload → resume
   const nNow = await page.evaluate(() => __bb.state.markups.length);
   await page.waitForTimeout(1800); await page.evaluate(() => { __bb.state.dirty = false; }); await page.reload();

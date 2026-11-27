@@ -2,11 +2,20 @@ import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { Markup, MarkupType, Pt } from './types';
 import { state, on, emit, scaleFor, makeMarkup, addMarkups, updateMarkups, deleteMarkups, select, setTool, byId, mutate, resetDoc, uid, applyMeta, tabs, tabState, activeTab, stashTab, loadTab, newTab, clearHistory } from './store';
-import { markupPrims, primsToSvg } from './draw';
+import { markupPrims, primsToSvg, legendSize } from './draw';
 import { bbox, dist, snap45, parseDistance, convert } from './geometry';
 import { askText, toast } from './dialogs';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+const asset = (p: string) => new URL(p, document.baseURI).href;
+/** Open PDF bytes with the bundled fonts and character maps, asking for a password when the file needs one. */
+function loadPdf(bytes: Uint8Array): Promise<any> {
+  const task = pdfjs.getDocument({ data: bytes.slice(), cMapUrl: asset('./pdfjs/cmaps/'), cMapPacked: true, standardFontDataUrl: asset('./pdfjs/standard_fonts/') });
+  task.onPassword = (update: (p: string) => void, reason: number) => {
+    askText(reason === 2 ? 'Wrong password. Try again' : 'This PDF is password-protected', '', { password: true }).then(p => { if (p == null) task.destroy(); else update(p); });
+  };
+  return task.promise;
+}
 
 export const ui = {
   draft: null as Markup | null,
@@ -14,6 +23,11 @@ export const ui = {
   cursors: {} as Record<string, { page: number; x: number; y: number; name: string; color: string }>,
   onCursor: null as ((page: number, x: number, y: number) => void) | null,
   diff: {} as Record<number, string>, // revision-compare overlay per page
+  hideMarkups: false,
+  wheelZoom: localStorage.getItem('bb.wheelZoom') === '1',
+  snap: null as { page: number; p: Pt } | null,
+  search: { hits: [] as { page: number; x: number; y: number; w: number; h: number }[], cur: -1 },
+  onMenu: null as ((e: MouseEvent, id: string | undefined, page: number, p: Pt) => void) | null,
   showDiff: true,
   onRegion: null as ((page: number, r: [number, number, number, number]) => void) | null, // 'similar' tool result
 };
@@ -25,14 +39,14 @@ const pageEl = (i: number) => pagesEl().children[i] as HTMLElement | undefined;
 /* ---------- document loading + tabs ---------- */
 /** Open bytes with pdf.js. A PDF saved by Bellbeam carries its untouched original and editable markups; use those when present. */
 export async function readPdf(bytes: Uint8Array): Promise<{ pdf: any; base: Uint8Array; saved: any }> {
-  let pdf = await pdfjs.getDocument({ data: bytes.slice() }).promise;
+  let pdf = await loadPdf(bytes);
   let base = bytes, saved: any = null;
   const att = await pdf.getAttachments().catch(() => null);
   if (att) {
     const find = (n: string) => Object.values(att as Record<string, any>).find(a => a.filename === n);
     const meta = find('bellbeam.json'), orig = find('bellbeam-original.pdf');
     if (meta) try { saved = JSON.parse(new TextDecoder().decode(meta.content)); } catch { /* ignore damaged sidecar */ }
-    if (saved && orig) { base = new Uint8Array(orig.content); await pdf.destroy(); pdf = await pdfjs.getDocument({ data: base.slice() }).promise; }
+    if (saved && orig) { base = new Uint8Array(orig.content); await pdf.destroy(); pdf = await loadPdf(base); }
   }
   return { pdf, base, saved };
 }
@@ -84,7 +98,7 @@ export function moveTab(from: number, to: number) {
 }
 /** Swap the open document's pages for a rebuilt PDF (after reordering, deleting, rotating or inserting pages). Markups must already be remapped. */
 export async function replaceBase(bytes: Uint8Array) {
-  const pdf = await pdfjs.getDocument({ data: bytes.slice() }).promise, pages = await measurePages(pdf);
+  const pdf = await loadPdf(bytes), pages = await measurePages(pdf);
   const old = state.pdf, sx = viewport().scrollLeft, sy = viewport().scrollTop;
   state.pdf = pdf; state.baseBytes = bytes; state.pages = pages; state.dirty = true; ui.diff = {}; ui.draft = null;
   state.selection.clear(); clearHistory();
@@ -94,64 +108,107 @@ export async function replaceBase(bytes: Uint8Array) {
 }
 
 export async function addReference(bytes: Uint8Array, name: string) {
-  const pdf = await pdfjs.getDocument({ data: bytes.slice() }).promise, pages = [];
+  const pdf = await loadPdf(bytes), pages = [];
   for (let i = 1; i <= pdf.numPages; i++) { const vp = (await pdf.getPage(i)).getViewport({ scale: 1 }); pages.push({ w: vp.width, h: vp.height, viewport: vp }); }
   state.refs.push({ name, pdf, bytes, pages }); emit('doc');
 }
 
 let observer: IntersectionObserver | null = null;
 const visible = new Set<number>();
-const renderTasks = new Map<number, any>();
+const renderTasks = new Map<number, any>(), detailTasks = new Map<number, any>();
+const MAX_PX = 12e6; // whole-page bitmap budget; beyond this a sharp tile of just the visible area is drawn on top
 
 function buildPages() {
   const host = pagesEl(); host.innerHTML = ''; visible.clear();
+  renderTasks.forEach(t => t.cancel()); renderTasks.clear(); detailTasks.forEach(t => t.cancel()); detailTasks.clear();
   observer?.disconnect();
   observer = new IntersectionObserver(es => {
     for (const e of es) {
-      const i = +(e.target as HTMLElement).dataset.i!;
-      if (e.isIntersecting) { visible.add(i); renderCanvas(i); } else visible.delete(i);
+      const el = e.target as HTMLElement, i = +el.dataset.i!;
+      if (e.isIntersecting) { visible.add(i); renderCanvas(i); renderOverlay(i); queueDetail(); }
+      else {
+        // release bitmaps and overlay DOM for pages scrolled away, so large sets stay light
+        visible.delete(i); renderTasks.get(i)?.cancel(); detailTasks.get(i)?.cancel();
+        const c = el.querySelector('canvas')!; c.width = c.height = 0; delete c.dataset.s;
+        const hi = el.querySelector<HTMLCanvasElement>('canvas.hi')!; hi.width = hi.height = 0; hi.style.display = 'none'; delete hi.dataset.r;
+        el.querySelector('svg')!.innerHTML = '';
+      }
     }
-  }, { root: viewport(), rootMargin: '400px' });
+  }, { root: viewport(), rootMargin: '500px' });
   state.pages.forEach((p, i) => {
     const d = document.createElement('div'); d.className = 'page'; d.dataset.i = String(i);
-    d.innerHTML = `<canvas></canvas><svg class="ov" viewBox="0 0 ${p.w} ${p.h}" preserveAspectRatio="none"></svg><span class="pnum">${i + 1}</span>`;
+    d.innerHTML = `<canvas></canvas><canvas class="hi" style="display:none"></canvas><svg class="ov" viewBox="0 0 ${p.w} ${p.h}" preserveAspectRatio="none"></svg><span class="pnum">${i + 1}</span>`;
     host.append(d); observer!.observe(d);
   });
   layout();
 }
 function layout() {
-  state.pages.forEach((p, i) => { const d = pageEl(i)!; d.style.width = p.w * state.zoom + 'px'; d.style.height = p.h * state.zoom + 'px'; });
+  const z = state.zoom;
+  state.pages.forEach((p, i) => {
+    const d = pageEl(i)!; d.style.width = p.w * z + 'px'; d.style.height = p.h * z + 'px';
+    const hi = d.querySelector<HTMLCanvasElement>('canvas.hi')!;
+    if (hi.dataset.r) { const [x, y, w, h] = hi.dataset.r.split(',').map(Number); Object.assign(hi.style, { left: x * z + 'px', top: y * z + 'px', width: w * z + 'px', height: h * z + 'px' }); }
+  });
 }
+const baseScale = (i: number) => { const p = state.pages[i], s = state.zoom * (window.devicePixelRatio || 1); return p.w * p.h * s * s > MAX_PX ? Math.sqrt(MAX_PX / (p.w * p.h)) : s; };
 async function renderCanvas(i: number) {
   const d = pageEl(i); if (!d || !state.pdf) return;
-  const canvas = d.querySelector('canvas')!;
-  const p = state.pages[i];
-  let s = state.zoom * (window.devicePixelRatio || 1);
-  const maxPx = 14e6; if (p.w * p.h * s * s > maxPx) s = Math.sqrt(maxPx / (p.w * p.h));
+  const canvas = d.querySelector('canvas')!, s = baseScale(i);
   if (canvas.dataset.s === String(s)) return;
   renderTasks.get(i)?.cancel();
-  const page = await state.pdf.getPage(i + 1);
+  const pdf = state.pdf, page = await pdf.getPage(i + 1);
   const vp = page.getViewport({ scale: s });
   const tmp = document.createElement('canvas'); tmp.width = Math.ceil(vp.width); tmp.height = Math.ceil(vp.height);
   const task = page.render({ canvasContext: tmp.getContext('2d')!, viewport: vp });
   renderTasks.set(i, task);
   try { await task.promise; } catch { return; }
+  if (state.pdf !== pdf || !visible.has(i)) return;
   canvas.width = tmp.width; canvas.height = tmp.height; canvas.getContext('2d')!.drawImage(tmp, 0, 0); canvas.dataset.s = String(s);
 }
+/** When zoomed in past what a whole-page bitmap can hold, draw just the visible part of the page at full resolution. */
+async function renderDetail(i: number) {
+  const d = pageEl(i); if (!d || !state.pdf) return;
+  const hi = d.querySelector<HTMLCanvasElement>('canvas.hi')!, z = state.zoom, s = z * (window.devicePixelRatio || 1), p = state.pages[i];
+  if (s <= baseScale(i) * 1.02) { hi.style.display = 'none'; hi.width = hi.height = 0; delete hi.dataset.r; return; }
+  const pr = d.getBoundingClientRect(), vr = viewport().getBoundingClientRect(), padX = vr.width * 0.25, padY = vr.height * 0.25;
+  const x1 = Math.max(0, (vr.left - padX - pr.left) / z), y1 = Math.max(0, (vr.top - padY - pr.top) / z);
+  const x2 = Math.min(p.w, (vr.right + padX - pr.left) / z), y2 = Math.min(p.h, (vr.bottom + padY - pr.top) / z);
+  if (x2 - x1 < 1 || y2 - y1 < 1) return;
+  const key = [x1, y1, x2 - x1, y2 - y1].map(n => n.toFixed(1)).join(',') + '@' + s.toFixed(3);
+  if (hi.dataset.k === key) return;
+  detailTasks.get(i)?.cancel();
+  const pdf = state.pdf, page = await pdf.getPage(i + 1);
+  const vp = page.getViewport({ scale: s, offsetX: -x1 * s, offsetY: -y1 * s });
+  const tmp = document.createElement('canvas'); tmp.width = Math.ceil((x2 - x1) * s); tmp.height = Math.ceil((y2 - y1) * s);
+  const ctx = tmp.getContext('2d')!; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, tmp.width, tmp.height);
+  const task = page.render({ canvasContext: ctx, viewport: vp }); detailTasks.set(i, task);
+  try { await task.promise; } catch { return; }
+  if (state.pdf !== pdf || !visible.has(i) || Math.abs(state.zoom - z) > 1e-6) return;
+  hi.width = tmp.width; hi.height = tmp.height; hi.getContext('2d')!.drawImage(tmp, 0, 0);
+  hi.dataset.k = key; hi.dataset.r = [x1, y1, x2 - x1, y2 - y1].join(',');
+  Object.assign(hi.style, { display: 'block', left: x1 * z + 'px', top: y1 * z + 'px', width: (x2 - x1) * z + 'px', height: (y2 - y1) * z + 'px' });
+}
+let detailT = 0;
+function queueDetail() { clearTimeout(detailT); detailT = window.setTimeout(() => visible.forEach(i => { const r = pageEl(i)?.getBoundingClientRect(), v = viewport().getBoundingClientRect(); if (r && r.bottom > v.top && r.top < v.bottom) renderDetail(i); }), 140); }
 
 /* ---------- zoom / navigation ---------- */
 let zoomT = 0;
 export function setZoom(z: number, anchor?: { x: number; y: number }) {
   const vp = viewport(), old = state.zoom;
-  z = Math.min(8, Math.max(0.1, z)); if (z === old) return;
+  z = Math.min(16, Math.max(0.05, z)); if (z === old) return;
   const r = vp.getBoundingClientRect();
-  const ax = anchor ? anchor.x - r.left : r.width / 2, ay = anchor ? anchor.y - r.top : r.height / 2;
-  const host = pagesEl(), ox = host.offsetLeft, oy = host.offsetTop;
-  const cx = (vp.scrollLeft + ax - ox) / old, cy = (vp.scrollTop + ay - oy) / old;
+  const ax = anchor ? anchor.x : r.left + r.width / 2, ay = anchor ? anchor.y : r.top + r.height / 2;
+  // keep the point of the drawing under the anchor fixed: measure it on the nearest page, since gaps between pages do not scale
+  let el: HTMLElement | undefined, best = Infinity;
+  for (const i of visible.size ? visible : state.pages.map((_, k) => k)) {
+    const pr = pageEl(i)?.getBoundingClientRect(); if (!pr) continue;
+    const dd = ay < pr.top ? pr.top - ay : ay > pr.bottom ? ay - pr.bottom : 0; if (dd < best) { best = dd; el = pageEl(i); }
+  }
+  const before = el?.getBoundingClientRect(), px = before ? (ax - before.left) / old : 0, py = before ? (ay - before.top) / old : 0;
   state.zoom = z; layout();
-  vp.scrollLeft = cx * z + pagesEl().offsetLeft - ax; vp.scrollTop = cy * z + pagesEl().offsetTop - ay;
+  if (el && before) { const after = el.getBoundingClientRect(); vp.scrollLeft += after.left + px * z - ax; vp.scrollTop += after.top + py * z - ay; }
   emit('zoom');
-  clearTimeout(zoomT); zoomT = window.setTimeout(() => visible.forEach(renderCanvas), 160);
+  clearTimeout(zoomT); zoomT = window.setTimeout(() => { visible.forEach(renderCanvas); queueDetail(); }, 160);
 }
 export function fit(mode: 'width' | 'page') {
   const p = state.pages[currentPage()] || state.pages[0]; if (!p) return;
@@ -183,7 +240,8 @@ export function renderOverlay(i: number) {
   let s = '';
   if (ui.diff[i] && ui.showDiff) s += `<image href="${ui.diff[i]}" x="0" y="0" width="${state.pages[i].w}" height="${state.pages[i].h}" preserveAspectRatio="none" pointer-events="none"/>`;
   state.links.forEach((l, k) => { if (l.page === i) s += `<rect data-link="${k}" x="${l.x}" y="${l.y}" width="${l.w}" height="${l.h}" fill="#2563eb" fill-opacity=".12" stroke="#2563eb" stroke-width="${0.8 / z}" style="cursor:pointer"><title>Go to ${l.label}</title></rect>`; });
-  for (const m of state.markups) if (m.page === i) s += `<g data-id="${m.id}">${m.type === 'note' && m.text ? `<title>${m.text.replace(/</g, '&lt;')}</title>` : ''}${primsToSvg(markupPrims(m, sc), true)}</g>`;
+  for (const h of ui.search.hits) if (h.page === i) s += `<rect x="${h.x - 1}" y="${h.y - 1}" width="${h.w + 2}" height="${h.h + 2}" fill="${h === ui.search.hits[ui.search.cur] ? '#f97316' : '#fde047'}" fill-opacity=".45" stroke="#f97316" stroke-width="${(h === ui.search.hits[ui.search.cur] ? 2 : 0.5) / z}" pointer-events="none"/>`;
+  if (!ui.hideMarkups) for (const m of state.markups) if (m.page === i) s += `<g data-id="${m.id}">${m.type === 'note' && m.text ? `<title>${m.text.replace(/</g, '&lt;')}</title>` : ''}${primsToSvg(markupPrims(m, sc), true)}</g>`;
   if (ui.draft && ui.draft.page === i) s += `<g opacity=".85" pointer-events="none">${primsToSvg(markupPrims(ui.draft, sc))}</g>`;
   for (const id of state.selection) {
     const m = byId(id); if (!m || m.page !== i) continue;
@@ -192,6 +250,7 @@ export function renderOverlay(i: number) {
     if (state.selection.size === 1 && m.pts.length <= 60 && m.type !== 'pen' && m.type !== 'highlight')
       m.pts.forEach((p, k) => { s += `<circle data-h="${k}" cx="${p[0]}" cy="${p[1]}" r="${4.5 / z}" fill="#fff" stroke="#2563eb" stroke-width="${1.5 / z}" style="cursor:crosshair"/>`; });
   }
+  if (ui.snap && ui.snap.page === i) s += `<rect x="${ui.snap.p[0] - 5 / z}" y="${ui.snap.p[1] - 5 / z}" width="${10 / z}" height="${10 / z}" fill="none" stroke="#16a34a" stroke-width="${2 / z}" pointer-events="none"/>`;
   if (ui.marquee && ui.marquee.page === i) {
     const b = bbox([ui.marquee.a, ui.marquee.b]);
     s += `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="#2563eb" fill-opacity=".08" stroke="#2563eb" stroke-width="${1 / z}" pointer-events="none"/>`;
@@ -201,6 +260,7 @@ export function renderOverlay(i: number) {
   d.querySelector('svg')!.innerHTML = s;
 }
 function selBox(m: Markup) {
+  if (m.type === 'legend') { const sz = legendSize(m, scaleFor(m.page)); return { x: m.pts[0][0] - 2, y: m.pts[0][1] - 2, w: sz.w + 4, h: sz.h + 4 }; }
   const b = bbox(m.pts), pad = (m.type === 'symbol' ? (m.size || 24) / 2 : m.type === 'stamp' ? (m.image ? Math.max(m.size || 120, (m.size || 120) * (m.aspect || 0.5)) / 2 : (m.size || 18) * (2 + (m.text || '').length * 0.3)) : m.type === 'count' ? 7 : 3) + 2;
   if (m.type === 'text' || m.type === 'callout' || m.type === 'note') {
     const lines = (m.text || 'Text').split('\n'), fs = m.style.fontSize, p = m.pts[m.pts.length - 1];
@@ -210,14 +270,28 @@ function selBox(m: Markup) {
   }
   return { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
 }
-export function renderAll() { state.pages.forEach((_, i) => renderOverlay(i)); }
+/** Redraw overlays for the pages on screen; pages scrolled away are drawn when they come back into view. */
+export function renderAll() { visible.forEach(i => renderOverlay(i)); }
 on('markups', renderAll); on('selection', renderAll); on('zoom', renderAll); on('draft', (i?: number) => i == null ? renderAll() : renderOverlay(i));
 
 /* ---------- tools ---------- */
 const DRAG: MarkupType[] = ['line', 'arrow', 'rect', 'ellipse', 'cloud', 'm-length', 'callout'];
 const FREE: MarkupType[] = ['pen', 'highlight'];
 const CLICK: MarkupType[] = ['polygon', 'polyline', 'm-polylength', 'm-area', 'm-volume', 'm-angle'];
-const POINT: MarkupType[] = ['text', 'note', 'stamp', 'symbol', 'count'];
+const POINT: MarkupType[] = ['text', 'note', 'stamp', 'symbol', 'count', 'legend'];
+const NOSNAP = new Set(['pen', 'highlight', 'text', 'note', 'stamp', 'symbol', 'count', 'legend', 'callout']);
+/** Snap to the corners and ends of existing markups (and the start of the shape being drawn), so shapes close and chain exactly. Alt turns it off. */
+function snapTo(page: number, p: Pt, e: MouseEvent): Pt {
+  const had = ui.snap; ui.snap = null;
+  if (e.altKey || NOSNAP.has(state.tool) || state.tool === 'select' && !drag) return p;
+  const tol = 8 / state.zoom; let best = tol, hit: Pt | null = null;
+  const test = (q: Pt) => { const d = dist(p, q); if (d < best) { best = d; hit = q; } };
+  for (const m of state.markups) if (m.page === page && m.type !== 'pen' && m.type !== 'highlight' && !(drag?.k === 'handle' && drag.id === m.id)) m.pts.forEach(test);
+  if (ui.draft && ui.draft.page === page) ui.draft.pts.slice(0, -1).forEach(test);
+  if (hit) ui.snap = { page, p: hit };
+  if (had && !hit) renderOverlay(had.page);
+  return hit || p;
+}
 const STICKY = new Set(['pen', 'highlight', 'symbol', 'count', 'stamp', 'eraser', 'm-length', 'm-area', 'm-polylength']);
 
 function evPoint(e: MouseEvent, page?: number): { page: number; p: Pt } | null {
@@ -240,7 +314,7 @@ let spaceDown = false;
 
 async function finishDraft() {
   const d = ui.draft; if (!d) return;
-  ui.draft = null;
+  ui.draft = null; ui.snap = null;
   const min = d.type === 'm-angle' ? 3 : d.type === 'polygon' || d.type === 'm-area' || d.type === 'm-volume' ? 3 : 2;
   if (CLICK.includes(d.type)) { d.pts.pop(); while (d.pts.length > 1 && dist(d.pts[d.pts.length - 1], d.pts[d.pts.length - 2]) < 0.5) d.pts.pop(); }
   if (d.pts.length < min || (d.pts.length === 2 && dist(d.pts[0], d.pts[1]) < 3)) { emit('draft', d.page); return; }
@@ -253,7 +327,7 @@ async function finishDraft() {
   addMarkups([d]);
   if (STICKY.has(state.tool)) select([]); else { setTool('select'); select([d.id]); }
 }
-function cancelDraft() { if (ui.draft) { const p = ui.draft.page; ui.draft = null; emit('draft', p); } calPts = []; }
+function cancelDraft() { ui.snap = null; if (ui.draft) { const p = ui.draft.page; ui.draft = null; emit('draft', p); } calPts = []; }
 
 let calPts: { page: number; p: Pt }[] = [];
 async function calibrateClick(page: number, p: Pt) {
@@ -285,7 +359,7 @@ async function placePoint(type: MarkupType, page: number, p: Pt) {
   }
   if (type === 'symbol') {
     const { symbolById } = await import('./symbols'); const s = symbolById(state.symbolId); if (!s) { toast('Pick a symbol from the Symbols tab first'); return; }
-    extra.symbolId = s.id; extra.size = state.symbolSize; extra.subject = s.name;
+    extra.symbolId = s.id; extra.size = state.symbolSize; extra.subject = state.defaultSubject || s.name;
   }
   const m = makeMarkup(type, page, [p], extra);
   addMarkups([m]);
@@ -294,11 +368,18 @@ async function placePoint(type: MarkupType, page: number, p: Pt) {
 
 export function initInteractions() {
   const vp = viewport();
+  vp.addEventListener('scroll', queueDetail, { passive: true });
+  vp.addEventListener('contextmenu', e => { e.preventDefault(); const hit = evPoint(e); if (!hit) return; const id = ((e.target as HTMLElement).closest?.('[data-id]') as HTMLElement | null)?.dataset.id; ui.onMenu?.(e, id, hit.page, hit.p); });
   vp.addEventListener('wheel', e => {
-    if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(state.zoom * Math.exp(-e.deltaY * 0.01), { x: e.clientX, y: e.clientY }); }
+    // pinch and ⌘-scroll always zoom; a plain mouse wheel zooms too when that preference is on (Shift keeps it scrolling)
+    if (e.ctrlKey || e.metaKey || (ui.wheelZoom && !e.shiftKey && e.deltaX === 0 && Math.abs(e.deltaY) >= 4)) {
+      e.preventDefault();
+      const notch = Math.abs(e.deltaY) >= 50 && e.deltaMode === 0 || e.deltaMode === 1; // a wheel click, not a trackpad glide
+      setZoom(state.zoom * (notch ? (e.deltaY < 0 ? 1.2 : 1 / 1.2) : Math.exp(-e.deltaY * 0.01)), { x: e.clientX, y: e.clientY });
+    }
   }, { passive: false });
 
-  const touches = new Map<number, { x: number; y: number }>(); let pinch = 0;
+  const touches = new Map<number, { x: number; y: number }>(); let pinch = 0, pmx = 0, pmy = 0;
   vp.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); }, true);
   const endTouch = (e: PointerEvent) => { touches.delete(e.pointerId); if (touches.size < 2) pinch = 0; };
   vp.addEventListener('pointerup', endTouch, true); vp.addEventListener('pointercancel', endTouch, true);
@@ -307,17 +388,19 @@ export function initInteractions() {
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (touches.size !== 2) return;
     e.stopPropagation();
-    const [a, b] = [...touches.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
-    if (pinch) setZoom(state.zoom * d / pinch, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }); else { drag = null; cancelDraft(); ui.marquee = null; }
-    pinch = d;
+    const [a, b] = [...touches.values()], d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    if (pinch) { vp.scrollLeft -= mx - pmx; vp.scrollTop -= my - pmy; setZoom(state.zoom * d / pinch, { x: mx, y: my }); } else { drag = null; cancelDraft(); ui.marquee = null; }
+    pinch = d; pmx = mx; pmy = my;
   }, true);
 
   vp.addEventListener('pointerdown', async e => {
     if (e.button === 2 || touches.size > 1) return;
     const tool = state.tool, tgt = e.target as HTMLElement;
+    const lk0 = (tgt as any).dataset?.link;
+    if (lk0 != null && e.button === 0 && (tool === 'select' || tool === 'pan') && !spaceDown) { const l = state.links[+lk0]; if (l) { goToPage(l.target); return; } }
     if (e.button === 1 || tool === 'pan' || spaceDown) { drag = { k: 'pan', x: e.clientX, y: e.clientY, sl: vp.scrollLeft, st: vp.scrollTop }; vp.setPointerCapture(e.pointerId); return; }
     const hit = evPoint(e); if (!hit) { if (tool === 'select') select([]); return; }
-    const { page, p } = hit;
+    const page = hit.page, p = tool === 'select' || tool === 'eraser' || tool === 'similar' ? hit.p : snapTo(hit.page, hit.p, e);
     const id = (tgt.closest?.('[data-id]') as HTMLElement | null)?.dataset.id;
     vp.setPointerCapture(e.pointerId);
     const lk = (tgt as any).dataset?.link;
@@ -354,6 +437,7 @@ export function initInteractions() {
     const hit = evPoint(e, page); if (!hit) return;
     let p = hit.p;
     ui.onCursor?.(hit.page, p[0], p[1]);
+    if (drag?.k === 'handle' || (ui.draft && !FREE.includes(ui.draft.type)) || (!drag && state.tool !== 'select' && state.tool !== 'pan' && !NOSNAP.has(state.tool) && state.tool !== 'eraser' && state.tool !== 'similar')) { p = snapTo(hit.page, p, e); if (ui.snap && !ui.draft && !drag) renderOverlay(hit.page); }
     if (drag?.k === 'move') {
       const dx = p[0] - drag.start[0], dy = p[1] - drag.start[1];
       if (!drag.moved && Math.hypot(dx, dy) * state.zoom < 3) return;
@@ -424,7 +508,7 @@ export function initInteractions() {
       e.preventDefault(); const n = e.shiftKey ? 10 : 1, dx = k === 'arrowleft' ? -n : k === 'arrowright' ? n : 0, dy = k === 'arrowup' ? -n : k === 'arrowdown' ? n : 0;
       updateMarkups([...state.selection], m => { m.pts = m.pts.map(q => [q[0] + dx, q[1] + dy] as Pt); }); return;
     }
-    const keys: Record<string, string> = { v: 'select', h: 'pan', p: 'pen', i: 'highlight', l: 'line', a: 'arrow', r: 'rect', e: 'ellipse', c: 'cloud', g: 'polygon', t: 'text', q: 'callout', n: 'note', s: 'stamp', m: 'm-length', u: 'm-area', k: 'count', x: 'eraser', f: 'similar' };
+    const keys: Record<string, string> = { v: 'select', h: 'pan', p: 'pen', i: 'highlight', l: 'line', a: 'arrow', r: 'rect', e: 'ellipse', c: 'cloud', g: 'polygon', t: 'text', q: 'callout', n: 'note', s: 'stamp', d: 'legend', m: 'm-length', u: 'm-area', k: 'count', x: 'eraser', f: 'similar' };
     if (keys[k]) { cancelDraft(); setTool(keys[k]); }
   });
   window.addEventListener('keyup', e => { if (e.key === ' ') spaceDown = false; });

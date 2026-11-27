@@ -10,7 +10,14 @@ let pendingFile = null;
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
-const readPdf = p => ({ name: path.basename(p), path: p, bytes: new Uint8Array(fs.readFileSync(p)) });
+const recentsFile = () => path.join(app.getPath('userData'), 'recent.json');
+const loadRecents = () => { try { return JSON.parse(fs.readFileSync(recentsFile(), 'utf8')).filter(p => typeof p === 'string' && fs.existsSync(p)); } catch { return []; } };
+function remember(p) {
+  try { fs.writeFileSync(recentsFile(), JSON.stringify([p, ...loadRecents().filter(x => x !== p)].slice(0, 10))); app.addRecentDocument(p); } catch { /* the recent list is a convenience */ }
+}
+const readPdf = p => { remember(p); return { name: path.basename(p), path: p, bytes: new Uint8Array(fs.readFileSync(p)) }; };
+let dirtyDocs = 0, quitting = false;
+const TESTING = !app.isPackaged && !!process.env.BELLBEAM_TEST;
 const send = (ch, payload) => win && win.webContents.send(ch, payload);
 
 function createWindow() {
@@ -22,20 +29,28 @@ function createWindow() {
   win.loadURL('app://bellbeam/index.html');
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('did-finish-load', () => { if (pendingFile) { send('open-file', readPdf(pendingFile)); pendingFile = null; } });
-  win.on('closed', () => { win = null; });
+  win.on('close', e => {
+    if (!dirtyDocs || quitting || TESTING) return;
+    const r = dialog.showMessageBoxSync(win, { type: 'warning', buttons: ['Cancel', 'Close Without Saving'], defaultId: 0, cancelId: 0,
+      message: dirtyDocs === 1 ? 'One document has unsaved changes.' : `${dirtyDocs} documents have unsaved changes.`,
+      detail: 'Bellbeam keeps a recovery copy on this Mac. If you close now, choose Resume on the start screen to pick the work back up.' });
+    if (r === 0) e.preventDefault();
+  });
+  win.on('closed', () => { win = null; dirtyDocs = 0; });
 }
 
 function buildMenu() {
   const m = (label, cmd, accelerator) => ({ label, accelerator, click: () => send('menu', cmd) });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(process.platform === 'darwin' ? [{ label: app.name, submenu: [{ role: 'about' }, { label: 'Check for Updates…', click: () => updater.check(true) }, { type: 'separator' }, { role: 'services' }, { type: 'separator' },
+    ...(process.platform === 'darwin' ? [{ label: app.name, submenu: [{ role: 'about' }, { label: 'Check for Updates…', click: () => updater.check(true) }, m('Preferences…', 'prefs', 'CmdOrCtrl+,'), { type: 'separator' }, { role: 'services' }, { type: 'separator' },
       { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }] : []),
     { label: 'File', submenu: [m('Open…', 'open', 'CmdOrCtrl+O'), m('Close Tab', 'closeTab', 'CmdOrCtrl+W'), { type: 'separator' }, m('Save', 'save', 'CmdOrCtrl+S'), m('Save As…', 'saveAs', 'Shift+CmdOrCtrl+S'),
-      { type: 'separator' }, m('Export Flattened PDF…', 'exportFlat', 'CmdOrCtrl+E'), m('Export Markups CSV…', 'exportCsv') ] },
-    { label: 'Edit', submenu: [m('Undo', 'undo'), m('Redo', 'redo'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-    { label: 'View', submenu: [m('Zoom In', 'zoomIn'), m('Zoom Out', 'zoomOut'), m('Fit Page', 'fitPage'), m('Fit Width', 'fitWidth'), { type: 'separator' }, m('Toggle Left Sidebar', 'toggleLeft', 'CmdOrCtrl+['), m('Toggle Right Sidebar', 'toggleRight', 'CmdOrCtrl+]'), { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
+      { type: 'separator' }, m('Export Flattened PDF…', 'exportFlat', 'CmdOrCtrl+E'), m('Export Markups CSV…', 'exportCsv'), m('Markup Report…', 'report'), { type: 'separator' }, m('Print…', 'print', 'CmdOrCtrl+P'),
+      ...(process.platform === 'darwin' ? [{ type: 'separator' }, { label: 'Open Recent', role: 'recentDocuments', submenu: [{ label: 'Clear Menu', role: 'clearRecentDocuments' }] }] : [])] },
+    { label: 'Edit', submenu: [m('Undo', 'undo'), m('Redo', 'redo'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' }, m('Find…', 'find', 'CmdOrCtrl+F')] },
+    { label: 'View', submenu: [m('Zoom In', 'zoomIn'), m('Zoom Out', 'zoomOut'), m('Fit Page', 'fitPage'), m('Fit Width', 'fitWidth'), { type: 'separator' }, m('Show or Hide Markups', 'toggleMarkups', 'Shift+CmdOrCtrl+H'), m('Toggle Left Sidebar', 'toggleLeft', 'CmdOrCtrl+['), m('Toggle Right Sidebar', 'toggleRight', 'CmdOrCtrl+]'), { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
     { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, m('Next Tab', 'nextTab', 'Ctrl+Tab'), m('Previous Tab', 'prevTab', 'Ctrl+Shift+Tab'), { type: 'separator' }, { role: 'close', accelerator: 'Shift+CmdOrCtrl+W' }] },
-    ...(process.platform === 'darwin' ? [] : [{ label: 'Help', submenu: [{ label: 'Check for Updates…', click: () => updater.check(true) }] }]),
+    { label: 'Help', submenu: [m('Keyboard Shortcuts', 'help'), ...(process.platform === 'darwin' ? [] : [{ label: 'Check for Updates…', click: () => updater.check(true) }])] },
   ]));
 }
 
@@ -43,10 +58,19 @@ function buildMenu() {
 ipcMain.handle('update', (_e, action) => {
   if (action === 'check') return updater.check(true);
   if (action === 'download') return updater.download();
-  if (action === 'restart') return updater.restart();
+  if (action === 'restart') { quitting = true; return updater.restart(); }
   if (action === 'page') return updater.openPage();
 });
 ipcMain.handle('app:version', () => app.getVersion());
+
+ipcMain.on('dirty', (_e, n) => { dirtyDocs = +n || 0; if (win && process.platform === 'darwin') win.setDocumentEdited(dirtyDocs > 0); });
+app.on('before-quit', () => { if (!dirtyDocs) quitting = true; });
+ipcMain.handle('file:recents', () => loadRecents().map(p => ({ name: path.basename(p), path: p })));
+ipcMain.handle('file:openPath', (_e, p) => { try { return loadRecents().includes(p) ? readPdf(p) : null; } catch { return null; } });
+ipcMain.handle('file:print', async (_e, { bytes, name }) => {
+  const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'bellbeam-print-')), file = path.join(dir, String(name).replace(/[\\/:*?"<>|]/g, '-'));
+  fs.writeFileSync(file, Buffer.from(bytes)); const err = await shell.openPath(file); if (err) throw new Error(err);
+});
 
 /* ---------- files ---------- */
 ipcMain.handle('file:open', async () => {
@@ -60,6 +84,7 @@ ipcMain.handle('file:save', async (_e, { bytes, name, path: target, filters }) =
     target = r.filePath;
   }
   fs.writeFileSync(target, Buffer.from(bytes));
+  if (/\.pdf$/i.test(target)) remember(target);
   return target;
 });
 

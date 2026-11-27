@@ -1,5 +1,6 @@
 import type { Markup, Prim, Pt, Scale } from './types';
-import { bbox, centroid, circlePath, cloudPath, dist, measure, polyPath, rectPath, r2 } from './geometry';
+import { bbox, centroid, circlePath, cloudPath, dist, measure, polyPath, rectPath, r2, fmtLength, fmtArea, fmtVolume } from './geometry';
+import { state } from './store';
 import { symbolById, symbolPrims } from './symbols';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -27,6 +28,32 @@ function textBlock(x: number, y: number, text: string, size: number, color: stri
   return { prims, w, h };
 }
 
+/** A live legend of everything marked on the page: colour or symbol, subject, and its count or measured total. */
+function legend(m: Markup, sc: Scale): { prims: Prim[]; w: number; h: number } {
+  const fs = m.style.fontSize, row = fs * 1.7, [x, y] = m.pts[0];
+  const g = new Map<string, { color: string; sym?: string; n: number; len: number; area: number; vol: number }>();
+  for (const k of state.markups) {
+    if (k.page !== m.page || k.type === 'legend' || k.type === 'text' || k.type === 'note' || k.type === 'callout' || k.type === 'stamp' || k.type === 'pen' || k.type === 'highlight') continue;
+    const ms = measure(k, sc), e = g.get(k.subject) || { color: k.style.stroke, sym: k.symbolId, n: 0, len: 0, area: 0, vol: 0 };
+    e.n++; e.len += ms?.length ?? 0; e.area += ms?.area ?? 0; e.vol += ms?.volume ?? 0; g.set(k.subject, e);
+  }
+  const rows = [...g.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([subject, e]) => ({ subject, e, qty: e.vol ? fmtVolume(e.vol, sc.unit).split(' (')[0] : e.area ? fmtArea(e.area, sc.unit) : e.len ? fmtLength(e.len, sc.unit) : `${e.n} ea` }));
+  const title = m.text || 'LEGEND';
+  const wName = Math.max(textWidth(title, fs, true), ...rows.map(r => textWidth(r.subject, fs))), wQty = Math.max(0, ...rows.map(r => textWidth(r.qty, fs, true)));
+  const w = fs * 2.6 + wName + fs * 1.5 + wQty + fs * 0.8, h = row * (rows.length + 1) + fs * 0.9 + (rows.length ? 0 : row);
+  const prims: Prim[] = [{ k: 'p', d: rectPath(x, y, w, h), fill: '#ffffff', fo: 0.96, stroke: '#111827', w: 1 }, { k: 't', x: x + fs * 0.7, y: y + fs * 1.35, s: title, size: fs, color: '#111827', bold: true },
+    { k: 'p', d: `M${r2(x)} ${r2(y + row + fs * 0.2)}L${r2(x + w)} ${r2(y + row + fs * 0.2)}`, stroke: '#111827', w: 0.6 }];
+  if (!rows.length) prims.push({ k: 't', x: x + fs * 0.7, y: y + row * 2, s: 'Nothing measured or counted on this page yet', size: fs * 0.85, color: '#6b7280' });
+  rows.forEach((r, i) => {
+    const cy = y + row * (i + 1.5) + fs * 0.45, sym = r.e.sym && symbolById(r.e.sym);
+    if (sym) prims.push(...symbolPrims(sym, x + fs * 1.3, cy, fs * 1.4, 0, r.e.color));
+    else prims.push({ k: 'p', d: rectPath(x + fs * 0.7, cy - fs * 0.5, fs * 1.2, fs), fill: r.e.color, fo: 0.85, stroke: r.e.color, w: 0.6 });
+    prims.push({ k: 't', x: x + fs * 2.6, y: cy + fs * 0.35, s: r.subject, size: fs, color: '#111827' }, { k: 't', x: x + w - fs * 0.8, y: cy + fs * 0.35, s: r.qty, size: fs, color: '#111827', anchor: 2, bold: true });
+  });
+  return { prims, w, h };
+}
+export const legendSize = (m: Markup, sc: Scale) => { const l = legend(m, sc); return { w: l.w, h: l.h }; };
+
 export function markupPrims(m: Markup, sc: Scale): Prim[] {
   const { stroke, fill, width: w, opacity: o, fontSize: fs } = m.style;
   const P = m.pts, a = P[0], b = P[P.length - 1];
@@ -35,7 +62,8 @@ export function markupPrims(m: Markup, sc: Scale): Prim[] {
   const ms = measure(m, sc);
   switch (m.type) {
     case 'pen': case 'polyline': return [{ k: 'p', d: polyPath(P), ...base }];
-    case 'highlight': return [{ k: 'p', d: polyPath(P), stroke, w, o }];
+    case 'highlight': return [{ k: 'p', d: polyPath(P), stroke, w, o, mul: true }];
+    case 'legend': return legend(m, sc).prims;
     case 'line': return [{ k: 'p', d: polyPath(P), ...base }];
     case 'arrow': return [{ k: 'p', d: polyPath(P), ...base }, { k: 'p', d: arrowHead(a, b, 6 + w * 3), fill: stroke, fo: o }];
     case 'rect': { const r = bbox(P); return [{ k: 'p', d: rectPath(r.x, r.y, r.w, r.h), ...base, ...fillP }]; }
@@ -106,7 +134,7 @@ export function primsToSvg(prims: Prim[], hit = false): string {
   let s = '';
   for (const p of prims) {
     if (p.k === 'p') {
-      s += `<path d="${p.d}" fill="${p.fill || 'none'}" fill-opacity="${p.fo ?? 1}" stroke="${p.stroke || 'none'}" stroke-width="${p.w ?? 1}" stroke-opacity="${p.o ?? 1}" stroke-linejoin="round" stroke-linecap="round"${p.dash ? ` stroke-dasharray="${p.dash.join(' ')}"` : ''}/>`;
+      s += `<path d="${p.d}" fill="${p.fill || 'none'}" fill-opacity="${p.fo ?? 1}" stroke="${p.stroke || 'none'}" stroke-width="${p.w ?? 1}" stroke-opacity="${p.o ?? 1}" stroke-linejoin="round" stroke-linecap="round"${p.mul ? ' style="mix-blend-mode:multiply"' : ''}${p.dash ? ` stroke-dasharray="${p.dash.join(' ')}"` : ''}/>`;
       if (hit) s += `<path d="${p.d}" fill="${p.fill ? 'transparent' : 'none'}" stroke="transparent" stroke-width="${Math.max(10, (p.w ?? 1) + 6)}" pointer-events="${p.fill ? 'all' : 'stroke'}"/>`;
     } else if (p.k === 'i') {
       s += `<image href="${p.href}" x="${r2(p.x)}" y="${r2(p.y)}" width="${r2(p.w)}" height="${r2(p.h)}" opacity="${p.o ?? 1}" preserveAspectRatio="none"${hit ? ' pointer-events="all"' : ''}/>`;

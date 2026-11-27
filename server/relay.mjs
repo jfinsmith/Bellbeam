@@ -34,7 +34,9 @@ const server = http.createServer((req, res) => {
   if (req.method === 'PUT') {
     const chunks = []; let size = 0;
     req.on('data', c => { size += c.length; if (size > MAX_PDF) { res.writeHead(413, cors).end('too large'); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => { if (size > MAX_PDF) return; r.pdf = Buffer.concat(chunks); r.pdfName = url.searchParams.get('name') || 'document.pdf'; res.writeHead(200, cors).end('ok'); });
+    req.on('end', () => { if (size > MAX_PDF) return; r.pdf = Buffer.concat(chunks); r.pdfName = url.searchParams.get('name') || 'document.pdf'; res.writeHead(200, cors).end('ok');
+      // tell anyone who joined before the upload finished that the drawing is now available
+      const note = JSON.stringify({ t: 'pdf', pdfName: r.pdfName }); for (const c of r.clients.keys()) if (c.readyState === 1) c.send(note); });
     return;
   }
   res.writeHead(405, cors).end();
@@ -56,6 +58,7 @@ wss.on('connection', (ws, req) => {
     if (msg.t === 'put' && Array.isArray(msg.markups)) { for (const mk of msg.markups) if (mk && typeof mk.id === 'string') r.markups.set(mk.id, mk); cast({ t: 'put', markups: msg.markups, from: id }); }
     else if (msg.t === 'del' && Array.isArray(msg.ids)) { for (const d of msg.ids) r.markups.delete(d); cast({ t: 'del', ids: msg.ids, from: id }); }
     else if (msg.t === 'scale') { r.scale = msg.scale; cast({ t: 'scale', scale: msg.scale, from: id }); }
+    else if (msg.t === 'sync') ws.send(JSON.stringify({ t: 'state', markups: [...r.markups.values()], scale: r.scale }));
     else if (msg.t === 'cur') cast({ t: 'cur', id, name, page: msg.page, x: msg.x, y: msg.y });
   });
   ws.on('close', () => { r.clients.delete(ws); cast({ t: 'bye', id }); if (!r.clients.size) setTimeout(() => { if (!r.clients.size) rooms.delete(rid); }, 6 * 3600 * 1000).unref(); });

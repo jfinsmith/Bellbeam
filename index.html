@@ -17,15 +17,18 @@
   <div class="grp">
     <button id="b-open" title="Open PDF (⌘O)">Open</button>
     <button id="b-save" title="Save with editable markups (⌘S)">Save</button>
-    <select id="b-export" title="Export"><option value="">Export…</option><option value="flat">Flattened PDF</option><option value="csv">Markups CSV</option><option value="est">Estimate &amp; budget CSV</option></select>
+    <select id="b-export" title="Export"><option value="">Export…</option><option value="flat">Flattened PDF</option><option value="csv">Markups CSV</option><option value="est">Estimate &amp; budget CSV</option><option value="report">Markup report (PDF)</option><option value="print">Print…</option></select>
   </div>
   <div class="grp"><button id="b-undo" title="Undo (⌘Z)">↶</button><button id="b-redo" title="Redo (⇧⌘Z)">↷</button></div>
   <div class="grp"><button id="b-zout">−</button><span id="zoom">100%</span><button id="b-zin">+</button><button id="b-fitw" title="Fit width">↔</button><button id="b-fitp" title="Fit page (⌘0)">⤢</button></div>
   <div class="grp"><input id="pg" type="number" min="1" value="1"/><span id="pgn">/ 0</span></div>
-  <div class="grp"><label>Scale</label><select id="scale"></select><button id="b-cal" title="Calibrate from a known dimension">Calibrate</button></div>
+  <div class="grp scale"><label>Scale</label><select id="scale"></select><button id="b-cal" title="Calibrate from a known dimension">Calibrate</button></div>
+  <div class="grp find"><input id="find" type="search" placeholder="Find text  ⌘F"/><span id="find-n" class="muted"></span></div>
   <span class="fill"></span>
-  <span id="fname"></span>
-  <button id="b-field" title="Big-button layout for tablets and phones">Field mode</button>
+  <button id="b-eye" title="Show or hide all markups (⇧⌘H)">Hide markups</button>
+  <button id="b-help" title="Keyboard shortcuts">?</button>
+  <button id="b-prefs" title="Preferences, field mode and more">⚙</button>
+  <button id="b-field" title="Back to the desktop layout">Desk mode</button>
 </header>
 <nav id="tabbar"></nav>
 <div id="body">
@@ -43,7 +46,7 @@
   <div class="split" data-split="left" title="Drag to resize · double-click to collapse"><button aria-label="Collapse or expand the left sidebar"></button></div>
   <main>
     <div id="viewport"><div id="pages"></div>
-      <div id="empty"><img src="./logo.svg" alt=""/><h1>Bellbeam</h1><p>Open a drawing set or drop a PDF here.</p><button id="b-open2" class="primary">Open PDF</button><button id="b-sample" class="ghost">Try the sample set</button><button id="b-recover" class="ghost" hidden></button></div>
+      <div id="empty"><img src="./logo.svg" alt=""/><h1>Bellbeam</h1><p>Open a drawing set or drop a PDF here.</p><button id="b-open2" class="primary">Open PDF</button><button id="b-sample" class="ghost">Try the sample set</button><button id="b-recover" class="ghost" hidden></button><div id="recents"></div><small id="ver" class="muted"></small></div>
     </div>
     <div class="hsplit" title="Drag to resize the markups list"></div>
     <footer id="list">

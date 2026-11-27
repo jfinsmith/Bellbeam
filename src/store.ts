@@ -19,6 +19,7 @@ export const state = {
   tool: 'select',
   symbolId: '',
   stampText: 'APPROVED',
+  defaultSubject: '', // when set, new markups are filed under this subject (e.g. "Type A fixture") for takeoff
   stamp: null as import('./types').SavedStamp | null, // custom stamp armed for placement; null = built-in stampText
   style: { stroke: '#e11d48', fill: '', width: 2, opacity: 1, fontSize: 12 } as Style,
   symbolSize: 24,
@@ -42,16 +43,16 @@ export const byId = (id: string) => state.markups.find(m => m.id === id);
 
 const DEFAULT_SUBJECT: Record<MarkupType, string> = {
   pen: 'Pen', highlight: 'Highlight', line: 'Line', arrow: 'Arrow', rect: 'Rectangle', ellipse: 'Ellipse', polygon: 'Polygon', polyline: 'Polyline',
-  cloud: 'Cloud', text: 'Text', callout: 'Callout', note: 'Note', stamp: 'Stamp', symbol: 'Symbol', count: 'Count',
+  cloud: 'Cloud', text: 'Text', callout: 'Callout', note: 'Note', stamp: 'Stamp', symbol: 'Symbol', count: 'Count', legend: 'Legend',
   'm-length': 'Length', 'm-polylength': 'Polylength', 'm-area': 'Area', 'm-volume': 'Volume', 'm-angle': 'Angle',
 };
 
 export function makeMarkup(type: MarkupType, page: number, pts: Pt[], extra: Partial<Markup> = {}): Markup {
   const now = new Date().toISOString();
   const style = { ...state.style, ...(extra.style || {}) };
-  if (type === 'highlight' && !extra.style) Object.assign(style, { stroke: '#facc15', width: 12, opacity: 0.4 });
+  if (type === 'highlight' && !extra.style) Object.assign(style, { stroke: '#facc15', width: 12, opacity: 0.55 });
   if ((type === 'm-area' || type === 'm-volume') && !style.fill) style.fill = style.stroke;
-  return { id: uid(), page, type, pts, subject: DEFAULT_SUBJECT[type], author: state.author, created: now, modified: now, status: '', ...extra, style };
+  return { id: uid(), page, type, pts, subject: (type !== 'legend' && state.defaultSubject) || DEFAULT_SUBJECT[type], author: state.author, created: now, modified: now, status: '', ...extra, style };
 }
 
 /* ---------- undo / redo + change broadcast ---------- */

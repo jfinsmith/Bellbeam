@@ -20,7 +20,7 @@ const { execFileSync } = require('node:child_process');
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const app = await _electron.launch({ executablePath: path.join(root, 'node_modules/electron/dist/electron'), cwd: root, args: ['.', '--no-sandbox'],
-    env: { ...process.env, BELLBEAM_UPDATE_TEST: JSON.stringify({ api: `http://127.0.0.1:${srv.address().port}/latest`, target, relaunch: `touch "${marker}"` }) } });
+    env: { ...process.env, BELLBEAM_TEST: '1', BELLBEAM_UPDATE_TEST: JSON.stringify({ api: `http://127.0.0.1:${srv.address().port}/latest`, target, relaunch: `touch "${marker}"` }) } });
   const w = await app.firstWindow();
   await w.waitForSelector('#update [data-u=download]', { timeout: 15000 });
   console.log('popup:', await w.textContent('#update h3'), '|', (await w.textContent('#update .notes')).replace(/\n/g, ' / '));

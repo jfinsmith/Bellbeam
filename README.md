@@ -4,7 +4,9 @@
 
 PDF markup, takeoff and live collaboration for general contractors on macOS, with Claude built in.
 
-![Bellbeam](docs/app-0.2.png)
+![Bellbeam](docs/app-1.0.png)
+
+**Who it is for:** project managers, project engineers and superintendents who review drawings and track issues; estimators doing counts and measured takeoff; and trade contractors and designers answering markups. It runs natively on Mac, works on large drawing sets, and keeps a recovery copy of your work as you go.
 
 ## Install on a Mac
 
@@ -52,7 +54,11 @@ Pushes that do not change the version build the app but do not publish a release
 - Combine tabs joins every open document into one
 
 **Viewing**
-- Multi-page PDF sets with zoom to cursor (⌘-scroll or pinch), fit width / fit page, pan, drag-and-drop open
+- Multi-page PDF sets with zoom to the pointer (⌘-scroll, pinch, or the mouse wheel if you prefer), fit width / fit page, pan
+- Sharp at any zoom on large sheets, up to 1600%; pages off screen are released so big sets stay responsive
+- Find text across the whole document (⌘F) with highlighted hits
+- Password-protected PDFs open after a password prompt
+- Hide or show all markups; print through Preview
 - Resizable, collapsible sidebars and markups list (drag the edges; ⌘[ and ⌘] toggle); contents reflow to fit
 - Sheet index read from title blocks, with automatic hyperlinks between sheets that are saved as real PDF links
 
@@ -63,13 +69,19 @@ Pushes that do not change the version build the app but do not publish a release
 - 317 searchable trade symbols in 17 categories
 - Colour, fill, line width, opacity and font size per markup; subject and status workflow
 - Select, multi-select, marquee, move, reshape, nudge, copy/paste, duplicate, undo/redo
+- Right-click menu: duplicate, copy to all pages, bring forward or back, set status, create an RFI or punch item
+- Comments and replies on any markup
 - Photos attached to any markup
 
 **Measurement and takeoff**
 - Calibrate from a known dimension, or pick an architectural, engineering or metric scale; per-page scales
 - Length, polylength, area with perimeter, volume, angle, count
+- Points snap to the corners of existing markups so shapes close and measurements chain exactly
+- Name what you are counting ("Subject") so the takeoff groups it your way
+- Legend: a live key on the sheet of everything counted and measured, with totals
 - Find similar: box one drawn symbol and every matching one across the set is found and counted
-- Markups list: sortable, filterable, with measurement, status, author and date; CSV export
+- Markups list: sortable, filterable, with measurement, status, author and date; CSV export that opens in Excel
+- Markup report: a printable PDF of the listed markups with a snapshot of each location (punch lists, RFI logs, review comments)
 
 **Cost and documents**
 - Unit costs per takeoff subject, extended costs and estimate total; CSV export
@@ -90,7 +102,8 @@ Pushes that do not change the version build the app but do not publish a release
 
 **Files and updates**
 - Saved PDFs show markups in any viewer and stay editable in Bellbeam; flattened export
-- Work is autosaved on the device and can be resumed after a crash or restart
+- Work is autosaved on the device and can be resumed after a crash or restart; a warning appears before closing with unsaved changes
+- Recent files on the start screen and in File → Open Recent
 - In-app updates from GitHub Releases
 
 ## Build from source
@@ -144,7 +157,7 @@ The relay syncs sessions and also serves the app, so an iPad or iPhone on the sa
 npm run build && npm test
 ```
 
-`node test/smoke.mjs` drives the built app in Chromium: drawing and measuring, symbol search, Claude's tools, visual search, revision compare, costs, documents, PDF links, save/reopen, tabs, page reordering/rotation/insertion, combining documents, custom stamps, autosave recovery, a two-window live session and a touch-tablet punch item. `node test/mcp.cjs` launches the desktop app and exercises the Claude Desktop connector, and `node test/update.cjs` runs the updater against a fake release server (popup, checksum rejection, download, swap, relaunch). All need `playwright`; the last two need a display (`xvfb-run -a npm test` on Linux).
+`node test/smoke.mjs` drives the built app in Chromium: drawing and measuring, symbol search, Claude's tools, visual search, revision compare, costs, documents, PDF links, save/reopen, tabs, page reordering/rotation/insertion, combining documents, custom stamps, deep-zoom sharpness and memory release, find, snapping, legend, comments, reports, password-protected PDFs, markups on rotated sheets, the Claude chat loop with a scripted model, autosave recovery, a two-window live session and a touch-tablet punch item. `node test/mcp.cjs` launches the desktop app and exercises the Claude Desktop connector, and `node test/update.cjs` runs the updater against a fake release server (popup, checksum rejection, download, swap, relaunch). All need `playwright`; the last two need a display (`xvfb-run -a npm test` on Linux).
 
 ## Layout
 
@@ -158,11 +171,15 @@ test/          end-to-end smoke test
 
 ## Known gaps
 
-- Markups are drawn into page content rather than written as native PDF annotations, so other apps show them but cannot edit them individually. Saved files carry a copy of the original PDF so Bellbeam can.
+- Markups made in other apps (including Bluebeam) are displayed but cannot be edited, and Bellbeam's own markups are drawn into the page rather than written as PDF annotations, so other apps show them but cannot edit them individually. Saved files carry a copy of the original PDF so Bellbeam can.
+- Snapping works on existing markups, not on the lines of the drawing itself.
+- One scale per page: sheets with several viewports at different scales need separate calibrations per measurement area, which is not supported yet.
+- Password-protected PDFs can be opened and marked up but not saved; ask for an unprotected copy.
 - No OCR, so text search, sheet links and spec reading need PDFs with real text; scanned sheets only work through Claude looking at the image.
 - Find similar and revision compare work on pixels. Symbols at odd angles or scales are missed, and revisions must be the same sheet size and not shifted.
-- Reordering, rotating, inserting or deleting pages cannot be undone with ⌘Z, and it clears sheet links (run Link sheets again). Documents are locked to one tab while a live session is running.
+- Reordering, rotating, inserting or deleting pages cannot be undone with ⌘Z, works one page at a time, and clears sheet links (run Link sheets again). Documents are locked to one tab while a live session is running.
+- The session relay has no accounts or access control; run it on a trusted network.
 - Field mode is a web app, not a native iOS app; there is no background sync while offline, only on-device autosave.
-- No page thumbnails yet.
+- Custom stamps and preferences are stored per computer and do not sync.
 - Builds are not signed with an Apple Developer ID, so macOS asks for approval on first launch, and updates are verified by checksum and bundle identity rather than by Apple signature. Signing and notarising would remove both limits.
 - Bellbeam is an independent project and is not affiliated with Bluebeam, Inc.

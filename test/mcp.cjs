@@ -3,9 +3,12 @@ const { _electron } = require('playwright');
 const path = require('node:path');
 (async () => {
   const root = path.join(__dirname, '..');
-  const app = await _electron.launch({ executablePath: path.join(root, 'node_modules/electron/dist/electron'), cwd: root, args: ['.', '--no-sandbox'] });
+  const app = await _electron.launch({ executablePath: path.join(root, 'node_modules/electron/dist/electron'), cwd: root, args: ['.', '--no-sandbox'], env: { ...process.env, BELLBEAM_TEST: '1' } });
   const w = await app.firstWindow();
   await w.click('#b-sample'); await w.waitForSelector('.page canvas[data-s]', { timeout: 20000 });
+  const desk = await w.evaluate(async () => ({ version: await window.bellbeam.version(), recents: Array.isArray(await window.bellbeam.recents()), shown: document.querySelector('#ver').textContent }));
+  console.log('desktop:', JSON.stringify(desk));
+  if (desk.version !== require('../package.json').version || !desk.recents) throw new Error('desktop bridge check failed');
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
   const client = new Client({ name: 'test', version: '1' });

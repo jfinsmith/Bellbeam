@@ -7,7 +7,7 @@ import { SCALE_PRESETS, DEFAULT_SCALE, measure, fmtLength, parseDistance, conver
 import { SYMBOLS, CATEGORIES, searchSymbols } from './symbols';
 import { symbolSvg } from './draw';
 import { buildPdf, markupsCsv, markupRow, takeoff, budgetSummary, estimateCsv } from './exportpdf';
-import { metaChanged, makeMarkup } from './store';
+import { metaChanged, makeMarkup, mutate } from './store';
 import { ui, addReference, renderAll } from './viewer';
 import { findSimilar, compareRevision, buildSheetLinks } from './analysis';
 import { createDocument, DOC_KINDS } from './paperwork';
@@ -19,6 +19,8 @@ import { movePage, deletePages, rotatePage, duplicatePage, insertPdfs, extractPa
 import { BUILTIN, STAMP_COLORS, loadStamps, saveStamp, deleteStamp, imageToStamp } from './stamps';
 import { markupPrims, primsToSvg } from './draw';
 import type { SavedStamp } from './types';
+import { buildReport } from './reports';
+import { textItems } from './analysis';
 import { applyMeta } from './store';
 import type { CostBasis, ChangeOrder } from './types';
 import { bridge, isDesktop } from './platform';
@@ -50,12 +52,12 @@ const I: Record<string, string> = {
   polygon: 'M10 2l8 6-3 9H5L2 8z', polyline: 'M2 15l5-9 5 6 6-9', cloud: 'M5 15a3 3 0 010-6 4 4 0 017-2 3.500 3.500 0 015 3 2.500 2.500 0 01-1 5z', text: 'M4 5V3h12v2M10 3v14M7 17h6',
   callout: 'M8 3h10v7H8zM8 7L2 16', note: 'M3 3h14v10H9l-4 4v-4H3z', stamp: 'M7 3h6v5l3 3v3H4v-3l3-3zM4 17h12', symbol: 'M10 3a7 7 0 100 14 7 7 0 000-14zM10 6v8M6 10h8', eraser: 'M3 13l8-9 6 5-7 8H6zM9 17h9',
   'm-length': 'M2 13h16M2 10v6M18 10v6M6 13v-2M10 13v-3M14 13v-2', 'm-polylength': 'M2 16l5-10 6 6 5-8M2 13v6M18 1v6', 'm-area': 'M3 4h14v12H3zM3 9l5-5M3 14l10-10M8 16l9-9M13 16l4-4',
-  'm-volume': 'M3 7l7-4 7 4v7l-7 4-7-4zM3 7l7 4 7-4M10 11v7', 'm-angle': 'M3 17h14M3 17L13 4M9 17a6 6 0 00-2-5', count: 'M10 2a8 8 0 100 16 8 8 0 000-16zM6 10l3 3 5-6', calibrate: 'M2 6h16v8H2zM6 6v3M10 6v4M14 6v3', similar: 'M8 3a5 5 0 100 10A5 5 0 008 3zM12 12l6 6M3 16h3M3 13v3',
+  'm-volume': 'M3 7l7-4 7 4v7l-7 4-7-4zM3 7l7 4 7-4M10 11v7', 'm-angle': 'M3 17h14M3 17L13 4M9 17a6 6 0 00-2-5', count: 'M10 2a8 8 0 100 16 8 8 0 000-16zM6 10l3 3 5-6', calibrate: 'M2 6h16v8H2zM6 6v3M10 6v4M14 6v3', legend: 'M3 3h14v14H3zM6 7h2M10 7h5M6 10h2M10 10h5M6 13h2M10 13h5', similar: 'M8 3a5 5 0 100 10A5 5 0 008 3zM12 12l6 6M3 16h3M3 13v3',
 };
 const GROUPS: [string, [string, string, string][]][] = [
   ['Navigate', [['select', 'Select', 'V'], ['pan', 'Pan', 'H'], ['eraser', 'Eraser', 'X']]],
   ['Markup', [['pen', 'Pen', 'P'], ['highlight', 'Highlight', 'I'], ['line', 'Line', 'L'], ['arrow', 'Arrow', 'A'], ['rect', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'E'], ['polygon', 'Polygon', 'G'], ['polyline', 'Polyline', ''],
-    ['cloud', 'Cloud', 'C'], ['text', 'Text', 'T'], ['callout', 'Callout', 'Q'], ['note', 'Note', 'N'], ['stamp', 'Stamp', 'S'], ['symbol', 'Symbol', '']]],
+    ['cloud', 'Cloud', 'C'], ['text', 'Text', 'T'], ['callout', 'Callout', 'Q'], ['note', 'Note', 'N'], ['stamp', 'Stamp', 'S'], ['symbol', 'Symbol', ''], ['legend', 'Legend', 'D']]],
   ['Measure', [['calibrate', 'Calibrate', ''], ['m-length', 'Length', 'M'], ['m-polylength', 'Polylength', ''], ['m-area', 'Area', 'U'], ['m-volume', 'Volume', ''], ['m-angle', 'Angle', ''], ['count', 'Count', 'K'], ['similar', 'Find similar', 'F']]],
 ];
 function stampPreview(): string {
@@ -89,7 +91,7 @@ function renderTools() {
         ${loadStamps().length ? `<optgroup label="My stamps">${loadStamps().map(s => `<option value="custom:${s.id}"${state.stamp?.id === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</optgroup>` : ''}</select>
        <div id="stamp-prev">${stampPreview()}</div>
        <div class="stamprow"><button data-stamp="new" title="Create a text stamp and save it in Bellbeam">+ Text stamp</button><button data-stamp="img" title="Use a logo, signature or seal image as a stamp">+ Image stamp</button>${state.stamp ? '<button data-stamp="del">Delete</button>' : ''}</div>
-       <p class="muted">Click-to-place shapes: click each corner, double-click or press Enter to finish. Hold Shift to snap to 45°. Esc cancels.</p>`;
+       <p class="muted">Click-to-place shapes: click each corner, double-click or press Enter to finish. Hold Shift to snap to 45°. Points snap to the corners of existing markups (hold ⌥ to turn that off). Esc cancels.</p>`;
 }
 $('#p-tools').addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-tool]'); if (b) { setTool(b.dataset.tool!); if (b.dataset.tool === 'symbol') showTab('left', 'symbols'); } });
 $('#p-tools').addEventListener('change', e => {
@@ -133,6 +135,7 @@ function renderProps() {
   const f = (label: string, html: string) => `<div class="f"><label>${label}</label>${html}</div>`;
   let h = `<h4>${sel.length ? (sel.length === 1 ? esc(m.subject) : `${sel.length} markups selected`) : 'Defaults for new markups'}</h4>`;
   if (ms) h += `<div class="kv"><b>${esc(ms.text)}</b>${ms.perimeter != null ? `Perimeter ${fmtLength(ms.perimeter, scaleFor(m.page).unit)} · ` : ''}Scale: ${esc(scaleFor(m.page).label)}</div>`;
+  if (!m) h += f('Subject', `<input data-k="defsubject" value="${esc(state.defaultSubject)}" placeholder="e.g. Type A fixture" title="New markups are filed under this name in the takeoff. Leave blank to use the tool name."/>`);
   if (m) {
     h += f('Subject', `<input data-k="subject" value="${esc(m.subject)}"/>`);
     if (sel.length === 1 && ['text', 'callout', 'note', 'stamp', 'symbol'].includes(m.type)) h += f(m.type === 'symbol' ? 'Label' : 'Text', `<textarea data-k="text" rows="2">${esc(m.text || '')}</textarea>`);
@@ -146,6 +149,7 @@ function renderProps() {
   if (!m || m.type === 'symbol' || m.type === 'stamp') h += f(m?.type === 'stamp' ? 'Stamp size' : 'Symbol size', `<input type="number" data-k="size" min="6" max="200" value="${m ? m.size || 24 : state.symbolSize}"/>`);
   if (m?.type === 'symbol') h += f('Rotation', `<input type="number" data-k="rotation" step="15" value="${m.rotation || 0}"/>`);
   if (m?.type === 'm-volume') h += f('Depth', `<input data-k="depth" value="${m.depth ?? 1}"/>`);
+  if (m && sel.length === 1) h += `<h4>Comments</h4><div class="thread">${(m.comments || []).map(c => `<div><b>${esc(c.author)} · ${new Date(c.at).toLocaleString()}</b>${esc(c.text)}</div>`).join('')}</div><div class="row"><input id="cmt" placeholder="Add a comment or reply…" style="flex:1;min-width:0"/><button data-act="cmt">Post</button></div>`;
   if (m && sel.length === 1) h += `<h4>Photos</h4><div class="photos">${(m.photos || []).map((ph, i) => `<img src="${ph}" data-photo="${i}" title="Click to remove"/>`).join('')}<button data-act="photo">+ Photo</button></div>
     <h4>Create document${m.ref ? ` · ${esc(m.ref)}` : ''}</h4><div class="docbtns">${Object.keys(DOC_KINDS).map(k => `<button data-doc="${k}" title="${DOC_KINDS[k]}">${k}</button>`).join('')}</div>`;
   if (m) h += `<div class="row" style="margin-top:10px"><button data-act="dup">Duplicate</button><button data-act="front">Bring to front</button><span class="fill"></span><button data-act="del">Delete</button></div>
@@ -160,7 +164,7 @@ function applyProp(k: string, raw: string, checked: boolean) {
     if (k === 'stroke') s.stroke = raw; else if (k === 'fill') s.fill = raw; else if (k === 'fillOn') s.fill = checked ? ($<HTMLInputElement>('#p-props [data-k=fill]').value) : '';
     else if (k === 'width') s.width = num(0.25, 40); else if (k === 'opacity') s.opacity = num(0.1, 1); else if (k === 'fontSize') s.fontSize = num(4, 96);
   };
-  if (!ids.length) { styleEdit(state.style); if (k === 'size') state.symbolSize = num(6, 200); return; }
+  if (!ids.length) { styleEdit(state.style); if (k === 'size') state.symbolSize = num(6, 200); if (k === 'defsubject') state.defaultSubject = raw.trim(); return; }
   updateMarkups(ids, m => {
     styleEdit(m.style);
     if (k === 'subject') m.subject = raw; else if (k === 'text') m.text = raw; else if (k === 'status') m.status = raw; else if (k === 'size') m.size = num(6, 200); else if (k === 'rotation') m.rotation = +raw || 0;
@@ -175,11 +179,17 @@ $('#p-props').addEventListener('click', async e => {
   if (t.dataset.doc) await makeDoc(t.dataset.doc, ids[0]);
   if (act === 'photo') { photoTarget = ids[0]; $<HTMLInputElement>('#photo-in').click(); }
   if (t.dataset.photo != null) updateMarkups([ids[0]], m => { m.photos = (m.photos || []).filter((_, i) => i !== +t.dataset.photo!); });
+  if (act === 'cmt') postComment(ids[0]);
   if (act === 'del') deleteMarkups(ids);
   if (act === 'dup') { const cp = ids.map(byId).map(m => ({ ...JSON.parse(JSON.stringify(m)), id: uid(), pts: m!.pts.map(p => [p[0] + 14, p[1] + 14]) })) as Markup[]; addMarkups(cp); select(cp.map(m => m.id)); }
-  if (act === 'front') { const ms = ids.map(byId) as Markup[]; deleteMarkups(ids); addMarkups(ms); select(ids); }
+  if (act === 'front') reorder(ids, true);
   if (act === 'author') { e.preventDefault(); const n = await askText('Your name on markups', state.author); if (n) { state.author = n; localStorage.setItem('bb.author', n); renderProps(); } }
 });
+function postComment(id: string) {
+  const inp = $<HTMLInputElement>('#cmt'), text = inp?.value.trim(); if (!text) return;
+  updateMarkups([id], m => { m.comments = [...(m.comments || []), { author: state.author, text, at: new Date().toISOString() }]; }); renderProps();
+}
+$('#p-props').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target as HTMLElement).id === 'cmt') { e.preventDefault(); postComment([...state.selection][0]); } });
 on('selection', () => { renderProps(); if (state.selection.size) showTab('right', 'props'); markSelectedRows(); });
 
 /* ---------- markups list ---------- */
@@ -254,16 +264,34 @@ async function doClose(i = tabState.active) {
 }
 async function doSave(as = false) {
   if (!state.pdf) return;
-  const out = await buildPdf(true);
-  const p = await bridge.save(out, state.fileName.replace(/\.pdf$/i, '') + (state.filePath || isDesktop ? '.pdf' : ' (marked up).pdf'), as ? undefined : state.filePath || undefined);
-  if (p) { if (isDesktop) { state.filePath = p; state.fileName = p.split('/').pop()!; } state.dirty = false; emit('doc'); emit('tabs'); toast('Saved'); }
+  try {
+    const out = await buildPdf(true);
+    const p = await bridge.save(out, state.fileName.replace(/\.pdf$/i, '') + (state.filePath || isDesktop ? '.pdf' : ' (marked up).pdf'), as ? undefined : state.filePath || undefined);
+    if (p) { if (isDesktop) { state.filePath = p; state.fileName = p.split('/').pop()!; } state.dirty = false; emit('doc'); emit('tabs'); toast('Saved'); }
+  } catch (e) { toast(`Could not save: ${(e as Error).message}`, 7000); }
+}
+/** The markups currently shown in the list (respecting its filter), for reports. */
+function listedMarkups(): Markup[] {
+  const q = $<HTMLInputElement>('#l-q').value.toLowerCase(); if (!q) return state.markups.filter(m => m.type !== 'legend');
+  return state.markups.filter(m => { const r = markupRow(m); return m.type !== 'legend' && `${r.subject} ${r.type} ${r.label} ${r.status} ${r.author} ${r.measurement}`.toLowerCase().includes(q); });
 }
 async function doExport(kind: string) {
   if (!state.pdf) return; const base = state.fileName.replace(/\.pdf$/i, '');
-  if (kind === 'flat') { await bridge.save(await buildPdf(false), base + ' (flattened).pdf'); toast('Exported flattened PDF'); }
-  if (kind === 'est') { await bridge.save(new TextEncoder().encode(estimateCsv()), base + ' estimate.csv', undefined, [{ name: 'CSV', extensions: ['csv'] }]); toast('Exported estimate CSV'); }
-  if (kind === 'csv') { await bridge.save(new TextEncoder().encode(markupsCsv()), base + ' markups.csv', undefined, [{ name: 'CSV', extensions: ['csv'] }]); toast('Exported markups CSV'); }
+  try {
+    if (kind === 'flat') { if (await bridge.save(await buildPdf(false), base + ' (flattened).pdf')) toast('Exported flattened PDF'); }
+    if (kind === 'csv') { if (await bridge.save(new TextEncoder().encode(markupsCsv()), base + ' markups.csv', undefined, [{ name: 'CSV', extensions: ['csv'] }])) toast('Exported markups CSV (opens in Excel)'); }
+    if (kind === 'est') { if (await bridge.save(new TextEncoder().encode(estimateCsv()), base + ' estimate.csv', undefined, [{ name: 'CSV', extensions: ['csv'] }])) toast('Exported estimate CSV'); }
+    if (kind === 'report') {
+      const ms = listedMarkups(); if (!ms.length) { toast('There are no markups to report'); return; }
+      const q = $<HTMLInputElement>('#l-q').value.trim(), title = await askText('Report title', q ? `Markup report: ${q}` : 'Markup report', { hint: `${ms.length} markup(s)${q ? ' matching the list filter' : ''}. Filter the Markups list first to report on just punch items, one trade or one status.` });
+      if (title == null) return;
+      const bytes = await buildReport(ms, title || 'Markup report', (d, t) => toast(`Building report… ${d}/${t}`, 60000));
+      if (await bridge.save(bytes, `${base} ${title || 'report'}.pdf`.replace(/[\\/:*?"<>|]/g, '-'))) toast('Report saved'); else toast('Report cancelled');
+    }
+    if (kind === 'print') { toast('Preparing to print…', 30000); await ((bridge as any).print ? (bridge as any).print(await buildPdf(false), base + '.pdf') : printInBrowser(await buildPdf(false))); toast(isDesktop ? 'Opened in Preview. Print from there with ⌘P.' : 'Opened in a new tab for printing'); }
+  } catch (e) { toast(`Could not export: ${(e as Error).message}`, 7000); }
 }
+function printInBrowser(bytes: Uint8Array) { window.open(URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' })), '_blank'); }
 $('#b-open').onclick = doOpen; $('#b-open2').onclick = doOpen; $('#b-save').onclick = () => doSave();
 $('#b-sample').onclick = async () => { await load(await samplePdf(), 'Bellbeam sample.pdf'); await addReference(await samplePdf(true), 'Sample – previous revision.pdf'); await addReference(await sampleSpec(), 'Sample – specifications.pdf'); };
 $<HTMLSelectElement>('#b-export').onchange = e => { const s = e.target as HTMLSelectElement; doExport(s.value); s.value = ''; };
@@ -284,8 +312,9 @@ $<HTMLSelectElement>('#scale').onchange = e => {
   const label = (e.target as HTMLSelectElement).value, sc = SCALE_PRESETS.find(s => s.label === label) || null;
   if (!state.pdf) return;
   // one sheet size → whole set; otherwise just this page
-  if (state.pages.length === 1 || !Object.keys(state.scales).length && !state.docScale) setScale(sc); else setScale(sc, currentPage());
-  toast(sc ? `Scale set to ${sc.label}` : 'Scale cleared');
+  const all = state.pages.length === 1 || !Object.keys(state.scales).length && !state.docScale;
+  if (all) setScale(sc); else setScale(sc, currentPage());
+  toast(!sc ? 'Scale cleared' : state.pages.length === 1 ? `Scale set to ${sc.label}` : all ? `Scale set to ${sc.label} on all ${state.pages.length} pages. Change it on any page to override just that page.` : `Scale set to ${sc.label} on page ${currentPage() + 1} only`, 5000);
 };
 const thumbs = new WeakMap<Uint8Array, Map<number, string>>();
 let thumbObs: IntersectionObserver | null = null;
@@ -368,7 +397,7 @@ $('#p-pages').addEventListener('click', async e => {
   if (a === 'cmp') await runCompare(i);
   if (a === 'diff') { ui.showDiff = (t as HTMLInputElement).checked; renderAll(); }
 });
-on('doc', () => { $('#pgn').textContent = `/ ${state.pages.length}`; $('#fname').textContent = state.fileName; document.title = state.fileName ? `${state.fileName} — Bellbeam` : 'Bellbeam'; renderScale(); renderPages(); document.body.classList.toggle('has-doc', !!state.pdf); });
+on('doc', () => { $('#pgn').textContent = `/ ${state.pages.length}`; document.title = state.fileName ? `${state.fileName} — Bellbeam` : 'Bellbeam'; renderScale(); renderPages(); document.body.classList.toggle('has-doc', !!state.pdf); });
 let pagesT = 0; on('markups', () => { clearTimeout(pagesT); pagesT = window.setTimeout(renderPages, 150); });
 
 /* ---------- drag & drop, menu, shortcuts ---------- */
@@ -403,7 +432,7 @@ $('#tabbar').addEventListener('drop', e => { if (dragTab < 0) return; e.preventD
 $('#tabbar').addEventListener('dragend', () => { dragTab = -1; document.querySelectorAll('.tab.over').forEach(x => x.classList.remove('over')); });
 on('tabs', renderTabs); on('markups', () => { const el = document.querySelector('.tab.on'); if (el && state.dirty && !el.querySelector('i')) renderTabs(); });
 
-const menu: Record<string, () => void> = { open: doOpen, save: () => doSave(), saveAs: () => doSave(true), exportFlat: () => doExport('flat'), exportCsv: () => doExport('csv'), undo, redo,
+const menu: Record<string, () => void> = { open: doOpen, save: () => doSave(), saveAs: () => doSave(true), exportFlat: () => doExport('flat'), exportCsv: () => doExport('csv'), report: () => doExport('report'), print: () => doExport('print'), find: () => { $<HTMLInputElement>('#find').focus(); $<HTMLInputElement>('#find').select(); }, toggleMarkups: () => toggleMarkups(), prefs: () => prefs(), help: () => help(), undo, redo,
   closeTab: () => doClose(), nextTab: () => { if (tabs.length > 1 && !locked()) switchTab((tabState.active + 1) % tabs.length); }, prevTab: () => { if (tabs.length > 1 && !locked()) switchTab((tabState.active - 1 + tabs.length) % tabs.length); },
   zoomIn: () => setZoom(state.zoom * 1.25), zoomOut: () => setZoom(state.zoom / 1.25), fitPage: () => fit('page'), fitWidth: () => fit('width') };
 bridge.onMenu(cmd => menu[cmd]?.());
@@ -504,7 +533,7 @@ $('#fieldbar').addEventListener('click', e => {
   document.body.classList.remove('show-left', 'show-right', 'show-list');
   if (id === 'punch') { state.symbolId = 'pq-punch-general'; setTool('symbol'); toast('Tap the drawing to drop a punch pin'); } else setTool(id);
 });
-function setField(on: boolean) { document.body.classList.toggle('field', on); document.body.classList.remove('show-left', 'show-right', 'show-list'); localStorage.setItem('bb.field', on ? '1' : ''); $('#b-field').textContent = on ? 'Desk mode' : 'Field mode'; if (on && state.tool === 'select') setTool('pan'); renderField(); if (state.pdf) setTimeout(() => fit('width'), 50); }
+function setField(on: boolean) { document.body.classList.toggle('field', on); document.body.classList.remove('show-left', 'show-right', 'show-list'); localStorage.setItem('bb.field', on ? '1' : ''); if (on && state.tool === 'select') setTool('pan'); renderField(); if (state.pdf) setTimeout(() => fit('width'), 50); }
 $('#b-field').onclick = () => setField(!document.body.classList.contains('field'));
 on('tool', renderField);
 // in the field, a freshly dropped punch pin opens straight into description + photo
@@ -537,6 +566,123 @@ if (!isDesktop && 'serviceWorker' in navigator && window.isSecureContext && !loc
   try { (bridge as any).mcpReply(req.id, { result: req.name === '__tools' ? a.toolDefs() : await a.runTool(req.name, req.input) }); }
   catch (err) { (bridge as any).mcpReply(req.id, { error: (err as Error).message }); }
 });
+
+/* ---------- find text in the document ---------- */
+const textCache = new WeakMap<Uint8Array, Map<number, Awaited<ReturnType<typeof textItems>>>>();
+let findRun = 0;
+async function runFind(q: string) {
+  const run = ++findRun, out = $('#find-n'); ui.search = { hits: [], cur: -1 };
+  if (!q || !state.pdf) { out.textContent = ''; renderAll(); return; }
+  const bytes = state.baseBytes!; let cache = textCache.get(bytes); if (!cache) textCache.set(bytes, cache = new Map());
+  const needle = q.toLowerCase(), hits: typeof ui.search.hits = [];
+  for (let i = 0; i < state.pages.length; i++) {
+    if (run !== findRun || state.baseBytes !== bytes) return;
+    if (!cache.has(i)) { cache.set(i, await textItems(i)); if (i % 5 === 0) out.textContent = `${Math.round(i / state.pages.length * 100)}%`; }
+    for (const it of cache.get(i)!) {
+      const low = it.str.toLowerCase(); let at = low.indexOf(needle);
+      while (at >= 0) { const cw = it.w / Math.max(1, it.str.length); hits.push({ page: i, x: it.x + cw * at, y: it.y, w: Math.max(4, cw * needle.length), h: it.h }); at = low.indexOf(needle, at + needle.length); }
+    }
+  }
+  ui.search = { hits, cur: hits.length ? 0 : -1 }; showHit();
+}
+function showHit() {
+  const { hits, cur } = ui.search; $('#find-n').textContent = hits.length ? `${cur + 1}/${hits.length}` : 'none';
+  renderAll(); const h = hits[cur]; if (h) { goToPage(h.page, [h.x + h.w / 2, h.y + h.h / 2]); setTimeout(renderAll, 60); }
+}
+$('#find').addEventListener('keydown', e => {
+  const inp = e.target as HTMLInputElement;
+  if (e.key === 'Escape') { inp.value = ''; runFind(''); inp.blur(); }
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  const n = ui.search.hits.length;
+  if (inp.dataset.q === inp.value && n) { ui.search.cur = (ui.search.cur + (e.shiftKey ? n - 1 : 1)) % n; showHit(); } else { inp.dataset.q = inp.value; runFind(inp.value.trim()); }
+});
+$('#find').addEventListener('input', e => { if (!(e.target as HTMLInputElement).value) { (e.target as HTMLInputElement).dataset.q = ''; runFind(''); } });
+window.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f' && !e.shiftKey) { e.preventDefault(); menu.find(); } });
+on('tabs', () => { ui.search = { hits: [], cur: -1 }; $('#find-n').textContent = ''; $<HTMLInputElement>('#find').dataset.q = ''; });
+
+/* ---------- show / hide markups ---------- */
+function toggleMarkups() { ui.hideMarkups = !ui.hideMarkups; $('#b-eye').textContent = ui.hideMarkups ? 'Show markups' : 'Hide markups'; if (ui.hideMarkups) select([]); renderAll(); }
+$('#b-eye').onclick = toggleMarkups;
+
+/* ---------- right-click menu ---------- */
+function reorder(ids: string[], front: boolean) {
+  mutate(() => { const ms = state.markups.filter(k => ids.includes(k.id)), rest = state.markups.filter(k => !ids.includes(k.id)); state.markups = front ? [...rest, ...ms] : [...ms, ...rest]; });
+}
+function closeMenu() { document.querySelector('.ctx')?.remove(); }
+function showMenu(x: number, y: number, items: ([string, () => void] | '-' | string)[]) {
+  closeMenu();
+  const el = document.createElement('div'); el.className = 'ctx';
+  items.forEach(it => { if (it === '-') el.append(document.createElement('hr')); else if (typeof it === 'string') el.append(Object.assign(document.createElement('small'), { textContent: it })); else { const b = document.createElement('button'); b.textContent = it[0]; b.onclick = () => { closeMenu(); it[1](); }; el.append(b); } });
+  document.body.append(el);
+  const r = el.getBoundingClientRect(); el.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 6)) + 'px'; el.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 6)) + 'px';
+}
+window.addEventListener('pointerdown', e => { if (!(e.target as HTMLElement).closest('.ctx')) closeMenu(); }, true);
+window.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+function copyToAllPages(ids: string[]) {
+  const src = ids.map(byId).filter(Boolean) as Markup[], out: Markup[] = []; let skipped = 0;
+  for (const m of src) { const p0 = state.pages[m.page]; state.pages.forEach((p, i) => { if (i === m.page) return; if (Math.abs(p.w - p0.w) > 2 || Math.abs(p.h - p0.h) > 2) { skipped++; return; } out.push({ ...JSON.parse(JSON.stringify(m)), id: uid(), page: i }); }); }
+  if (out.length) addMarkups(out);
+  toast(`Copied to ${new Set(out.map(m => m.page)).size} other page(s)` + (skipped ? `; ${skipped} skipped (different sheet size)` : ''), 4000);
+}
+ui.onMenu = (e, id, page, p) => {
+  if (id && !state.selection.has(id)) { setTool('select'); select([id]); }
+  const ids = [...state.selection], m = id ? byId(id) : undefined;
+  if (m) showMenu(e.clientX, e.clientY, [
+    ...(['text', 'callout', 'note', 'stamp', 'symbol', 'legend'].includes(m.type) && ids.length === 1 ? [['Edit text…', async () => { const t = await askText('Edit text', m.text || '', { multiline: m.type !== 'symbol' }); if (t != null) updateMarkups([m.id], x => { x.text = t; }); }] as [string, () => void]] : []),
+    ['Duplicate', () => { const cp = ids.map(byId).map(k => ({ ...JSON.parse(JSON.stringify(k)), id: uid(), pts: k!.pts.map(q => [q[0] + 14, q[1] + 14]) })) as Markup[]; addMarkups(cp); select(cp.map(k => k.id)); }],
+    ...(state.pages.length > 1 ? [['Copy to all pages', () => copyToAllPages(ids)] as [string, () => void]] : []),
+    ['Bring to front', () => reorder(ids, true)],
+    ['Send to back', () => reorder(ids, false)],
+    '-', 'Status', ...STATUSES.filter(Boolean).map(st => [(m.status === st ? '✓ ' : '') + st, () => updateMarkups(ids, x => { x.status = st; })] as [string, () => void]),
+    '-', ...(ids.length === 1 ? [['Create RFI…', () => makeDoc('RFI', m.id)] as [string, () => void], ['Create punch item…', () => makeDoc('PUNCH', m.id)] as [string, () => void], '-' as const] : []),
+    [ids.length > 1 ? `Delete ${ids.length} markups` : 'Delete', () => deleteMarkups(ids)],
+  ]);
+  else showMenu(e.clientX, e.clientY, [
+    ['Add note here', async () => { const t = await askText('Note', '', { multiline: true }); if (t) addMarkups([makeMarkup('note', page, [p], { text: t })]); }],
+    ['Add legend here', () => addMarkups([makeMarkup('legend', page, [p])])],
+    ['Select all on this page', () => { setTool('select'); select(state.markups.filter(k => k.page === page).map(k => k.id)); }],
+    '-', ['Fit page', () => fit('page')], ['Fit width', () => fit('width')], [ui.hideMarkups ? 'Show markups' : 'Hide markups', toggleMarkups],
+  ]);
+};
+
+/* ---------- preferences + shortcuts help ---------- */
+async function prefs() {
+  const v = await askForm('Preferences', [{ key: 'name', label: 'Your name on markups', value: state.author }, { key: 'wheel', label: 'Mouse wheel', options: ui.wheelZoom ? ['Zooms (Shift + wheel scrolls)', 'Scrolls (⌘ + wheel zooms)'] : ['Scrolls (⌘ + wheel zooms)', 'Zooms (Shift + wheel scrolls)'] }], 'Save');
+  if (!v) return;
+  if (v.name.trim()) { state.author = v.name.trim(); localStorage.setItem('bb.author', state.author); }
+  ui.wheelZoom = v.wheel.startsWith('Zooms'); localStorage.setItem('bb.wheelZoom', ui.wheelZoom ? '1' : '');
+  renderProps(); toast('Preferences saved');
+}
+function help() {
+  const K: [string, [string, string][]][] = [
+    ['Files', [['⌘O', 'Open (in a new tab)'], ['⌘S', 'Save'], ['⌘W', 'Close tab'], ['⌘P', 'Print'], ['⌘F', 'Find text in the document'], ['⌘Z / ⇧⌘Z', 'Undo / redo']]],
+    ['View', [['⌘ scroll or pinch', 'Zoom at the pointer'], ['Space + drag, or H', 'Pan'], ['⌘0', 'Fit page'], ['⌘[  ⌘]', 'Hide or show the sidebars'], ['Right-click', 'Menu for a markup or the page']]],
+    ['Tools', [['V', 'Select'], ['P / I', 'Pen / highlighter'], ['L / A', 'Line / arrow'], ['R / E / G', 'Rectangle / ellipse / polygon'], ['C', 'Revision cloud'], ['T / Q / N', 'Text / callout / note'], ['S / D', 'Stamp / legend'], ['M / U / K', 'Length / area / count'], ['F', 'Find similar symbols'], ['X', 'Eraser']]],
+    ['While drawing', [['Double-click or Enter', 'Finish a multi-point shape'], ['Shift', 'Lock to 45° angles'], ['⌥', 'Turn off snapping to existing corners'], ['Esc', 'Cancel']]],
+    ['Selection', [['Shift-click', 'Add to the selection'], ['⌘A', 'Select everything on the page'], ['Arrow keys', 'Nudge (Shift for 10×)'], ['⌘C / ⌘V', 'Copy / paste, including between tabs'], ['Delete', 'Delete']]],
+  ];
+  const back = document.createElement('div'); back.className = 'modal-back';
+  back.innerHTML = `<div class="modal wide"><h3>Keyboard shortcuts</h3><div class="keys">${K.map(([g, rows]) => `<h4>${g}</h4>` + rows.map(([k, d]) => `<kbd>${k}</kbd><span>${d}</span>`).join('')).join('')}</div><div class="row"><button class="primary">Close</button></div></div>`;
+  back.addEventListener('click', e => { if (e.target === back || (e.target as HTMLElement).tagName === 'BUTTON') back.remove(); });
+  back.addEventListener('keydown', e => { if (e.key === 'Escape') back.remove(); }); document.body.append(back); (back.querySelector('button') as HTMLElement).focus();
+}
+$('#b-help').onclick = help;
+$('#b-prefs').onclick = e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); showMenu(r.right - 200, r.bottom + 4, [['Preferences…', prefs], ['Keyboard shortcuts', help], ['Field mode (touch layout)', () => setField(true)], ...(isDesktop ? [['Check for updates…', () => (bridge as any).update('check')] as [string, () => void]] : [])]); };
+
+/* ---------- recent files, unsaved-changes tracking, version ---------- */
+async function renderRecents() {
+  const list: { name: string; path: string }[] = await (bridge as any).recents?.() || [];
+  $('#recents').innerHTML = list.length ? '<h4>Recent</h4>' + list.map(r => `<button data-recent="${esc(r.path)}" title="${esc(r.path)}">${esc(r.name)} <span class="muted">— ${esc(r.path.split('/').slice(-3, -1).join('/'))}</span></button>`).join('') : '';
+}
+$('#recents').addEventListener('click', async e => {
+  const p = (e.target as HTMLElement).closest<HTMLElement>('[data-recent]')?.dataset.recent; if (!p) return;
+  const f = await (bridge as any).openPath(p); if (f) await load(f.bytes, f.name, f.path); else { toast('That file is no longer there'); renderRecents(); }
+});
+const reportDirty = () => (bridge as any).setDirty?.(tabs.filter((t, i) => i === tabState.active ? state.dirty : t.snap.dirty).length);
+on('markups', reportDirty); on('tabs', () => { reportDirty(); if (!tabs.length) renderRecents(); }); on('doc', reportDirty);
+(bridge as any).version?.().then((v: string) => { $('#ver').textContent = `Version ${v}`; });
+renderRecents();
 
 /* ---------- resizable / collapsible panels ---------- */
 const LIM = { left: [170, 560], right: [220, 640] } as const;
@@ -582,4 +728,4 @@ initInteractions(); renderTools(); renderSymbols(); renderProps(); renderList();
 if (localStorage.getItem('bb.field') || (!isDesktop && matchMedia('(pointer: coarse)').matches && innerWidth < 1100)) setField(true);
 $('#viewport').dataset.tool = 'select';
 // test / automation hook
-(window as any).__bb = { state, load, samplePdf, buildPdf, setTool, addReference, ui, tabs, tabState, switchTab, insertPdfs, movePage, rotatePage, deletePages, extractPages, combineTabs, loadStamps, saveStamp, runTool: (n: string, i: unknown) => import('./assistant').then(a => a.runTool(n, i)) };
+(window as any).__bb = { bridge, ask, resetChat, SYMBOLS, state, load, samplePdf, buildPdf, setTool, addReference, ui, tabs, tabState, switchTab, insertPdfs, movePage, rotatePage, deletePages, extractPages, combineTabs, loadStamps, saveStamp, runTool: (n: string, i: unknown) => import('./assistant').then(a => a.runTool(n, i)) };
