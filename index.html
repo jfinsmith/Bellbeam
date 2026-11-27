@@ -2,10 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"/>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://api.anthropic.com ws: wss: http: https: blob: data:; worker-src 'self' blob:"/>
 <title>Bellbeam</title>
 <link rel="icon" href="./logo.svg"/>
+<link rel="manifest" href="./manifest.webmanifest"/>
+<link rel="apple-touch-icon" href="./icon-512.png"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="theme-color" content="#111a2e"/>
 </head>
 <body>
 <header id="top">
@@ -13,7 +17,7 @@
   <div class="grp">
     <button id="b-open" title="Open PDF (⌘O)">Open</button>
     <button id="b-save" title="Save with editable markups (⌘S)">Save</button>
-    <select id="b-export" title="Export"><option value="">Export…</option><option value="flat">Flattened PDF</option><option value="csv">Markups CSV</option></select>
+    <select id="b-export" title="Export"><option value="">Export…</option><option value="flat">Flattened PDF</option><option value="csv">Markups CSV</option><option value="est">Estimate &amp; budget CSV</option></select>
   </div>
   <div class="grp"><button id="b-undo" title="Undo (⌘Z)">↶</button><button id="b-redo" title="Redo (⇧⌘Z)">↷</button></div>
   <div class="grp"><button id="b-zout">−</button><span id="zoom">100%</span><button id="b-zin">+</button><button id="b-fitw" title="Fit width">↔</button><button id="b-fitp" title="Fit page (⌘0)">⤢</button></div>
@@ -21,6 +25,7 @@
   <div class="grp"><label>Scale</label><select id="scale"></select><button id="b-cal" title="Calibrate from a known dimension">Calibrate</button></div>
   <span class="fill"></span>
   <span id="fname"></span>
+  <button id="b-field" title="Big-button layout for tablets and phones">Field mode</button>
 </header>
 <div id="body">
   <aside id="left">
@@ -36,10 +41,10 @@
   </aside>
   <main>
     <div id="viewport"><div id="pages"></div>
-      <div id="empty"><img src="./logo.svg" alt=""/><h1>Bellbeam</h1><p>Open a drawing set or drop a PDF here.</p><button id="b-open2" class="primary">Open PDF</button><button id="b-sample" class="ghost">Try the sample sheet</button></div>
+      <div id="empty"><img src="./logo.svg" alt=""/><h1>Bellbeam</h1><p>Open a drawing set or drop a PDF here.</p><button id="b-open2" class="primary">Open PDF</button><button id="b-sample" class="ghost">Try the sample set</button><button id="b-recover" class="ghost" hidden></button></div>
     </div>
     <footer id="list">
-      <div class="lhead"><b>Markups</b><span id="l-count" class="muted"></span><input id="l-q" type="search" placeholder="Filter…"/><select id="l-view"><option value="list">List</option><option value="takeoff">Takeoff totals</option></select><span class="fill"></span><button id="l-toggle" title="Collapse">▾</button></div>
+      <div class="lhead"><b>Markups</b><span id="l-count" class="muted"></span><input id="l-q" type="search" placeholder="Filter…"/><select id="l-view"><option value="list">List</option><option value="takeoff">Takeoff &amp; estimate</option><option value="budget">Budget &amp; change orders</option></select><span class="fill"></span><button id="l-toggle" title="Collapse">▾</button></div>
       <div id="l-body"></div>
     </footer>
   </main>
@@ -55,6 +60,8 @@
     <section data-pane="session" id="p-session" hidden></section>
   </aside>
 </div>
+<nav id="fieldbar"></nav>
+<input id="photo-in" type="file" accept="image/*" capture="environment" hidden/>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

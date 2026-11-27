@@ -4,7 +4,7 @@
 
 PDF markup, takeoff and live collaboration for general contractors on macOS, with Claude built in.
 
-![Bellbeam](docs/app.png)
+![Bellbeam](docs/app-0.2.png)
 
 ## Run it
 
@@ -18,19 +18,27 @@ npm start
 
 `npm start` builds and opens the desktop app. `npm run dev` serves the same UI in a browser for development, and `npm run dist` produces a `.dmg` in `release/` (run it on a Mac). Every push to `main` also builds an unsigned `.dmg` through GitHub Actions; download it from the run's artifacts.
 
-## What is in 0.1
+## What it does
 
 | Area | Details |
 |---|---|
 | Viewer | Multi-page PDFs, zoom to cursor (⌘-scroll / pinch), fit width/page, pan (Space or H), drag-and-drop open |
 | Markup | Pen, highlighter, line, arrow, rectangle, ellipse, polygon, polyline, revision cloud, text, callout, note, 14 review stamps, eraser |
 | Measure | Calibrate from a known dimension, architectural / engineering / metric scale presets, per-page scales, length, polylength, area (with perimeter), volume, angle, count |
-| Symbols | 317 searchable symbols in 17 trade categories (see below) |
-| Markups list | Sortable, filterable table of every markup with measurement, status, author and date; takeoff totals by subject; CSV export |
+| Symbols | 317 searchable symbols in 17 trade categories |
+| Find similar | Box one drawn symbol and Bellbeam finds every matching one across the set (any 90° rotation) and marks them for the takeoff |
+| Takeoff & estimate | Totals by subject, unit costs per subject, extended costs and an estimate total; CSV export |
+| Budget | Original budget, change-order log (pending / approved / rejected), revised budget and pending exposure |
+| Revision compare | Load an older revision as a reference; changed areas are clouded and overlaid (green = added, red = removed) |
+| Sheet links | Reads sheet numbers from title blocks and hyperlinks every cross-reference; links are saved as real PDF links |
+| Documents | Turn any markup into a numbered RFI, change order request, punch item, field work order or NCR PDF with a snapshot of the location and field photos |
+| Reference documents | Keep spec books and old revisions beside the set for Claude to read and cross-check |
+| Markups list | Sortable, filterable table of every markup with measurement, status, author and date; CSV export |
 | Editing | Select, multi-select, marquee, move, vertex handles, nudge, copy/paste, duplicate, undo/redo, status workflow |
-| Files | Save draws markups into the PDF so any viewer shows them, and keeps them editable when reopened in Bellbeam. Export a flattened copy without the editable data |
-| Claude | Chat panel that reads sheets, searches text, places markups and symbols, sets scales and totals takeoffs |
-| Collaboration | Live sessions through a relay you host: shared PDF, markups, scales and cursors |
+| Files | Save draws markups into the PDF so any viewer shows them, and keeps them editable when reopened in Bellbeam. Work is also autosaved on the device and can be resumed after a crash |
+| Claude | In-app chat panel, plus a connector so Claude Desktop can drive the app |
+| Collaboration | Live sessions through a relay you host: shared PDF, markups, scales, costs and cursors |
+| Field mode | Big-button touch layout for iPad and iPhone in the browser: punch pins with trade, description, dictation and photos |
 
 ### Symbol catalog
 
@@ -38,15 +46,32 @@ Electrical (power, switches, lighting), low voltage & security, fire alarm, fire
 
 ### Claude
 
-Open the Claude tab, add an Anthropic API key (stored encrypted on the Mac, never exposed to the page), and ask in plain language: "find every GFCI note and cloud it", "read the title block and set the scale", "build a punch list from the markups". Claude works through tools defined in `src/assistant.ts`: `get_document_info`, `view_page`, `get_page_text`, `find_text`, `list_markups`, `add_markups`, `update_markups`, `delete_markups`, `search_symbols`, `set_scale`, `get_takeoff`, `go_to`. Counts taken from an image are estimates; Claude marks each item so they can be checked.
+Open the Claude tab, add an Anthropic API key (stored encrypted on the Mac, never exposed to the page), and ask in plain language:
 
-### Live sessions
+- "Auto-takeoff: count every receptacle across the set and mark each one"
+- "Compare against the older revision and tell me what changed, by trade"
+- "Cross-check the spec reference against the drawing notes and cloud conflicts"
+- "Draft an RFI for the selected markup and save it"
 
-```bash
-npm run relay
+Claude works through the tools in `src/assistant.ts` (view pages, read and search text, place markups and symbols, visual search, revision compare, documents, unit costs, change orders, sheet links). Results that come from reading an image are estimates; Claude marks each item so they can be checked.
+
+### Claude Desktop
+
+With Bellbeam running, Claude Desktop can use the same tools. Add this to Claude Desktop's MCP configuration, with the path to your clone:
+
+```json
+{ "mcpServers": { "bellbeam": { "command": "node", "args": ["/path/to/Bellbeam/mcp/server.mjs"] } } }
 ```
 
-Run the relay on a machine everyone can reach, then use the Session tab: one person starts a session with a PDF open, others join with the code and receive the PDF and all markups. The relay keeps sessions in memory only and has no accounts or access control yet, so run it on a trusted network.
+The connector talks to the app over a localhost-only port protected by a per-launch token in `~/.bellbeam/bridge.json`.
+
+### Live sessions and field devices
+
+```bash
+npm run build && npm run relay
+```
+
+The relay syncs sessions and also serves the app, so an iPad or iPhone on the same network can open `http://<that-machine>:8787/` and join with the session code. Use "Add to Home Screen" to install it. The relay keeps sessions in memory only and has no accounts or access control yet, so run it on a trusted network. Offline caching and dictation need the relay to be reached over HTTPS (put it behind a reverse proxy with a certificate); photos, markups and on-device autosave work over plain HTTP.
 
 ## Tests
 
@@ -54,20 +79,24 @@ Run the relay on a machine everyone can reach, then use the Session tab: one per
 npm run build && npm test
 ```
 
-Drives the built app in Chromium: drawing and measuring with the mouse, symbol search, Claude's tools, save/reopen, undo, and a two-window live session. Needs `playwright` installed.
+Drives the built app in Chromium: drawing and measuring, symbol search, Claude's tools, visual search, revision compare, costs, documents, PDF links, save/reopen, autosave recovery, a two-window live session and a touch-tablet punch item. `node test/mcp.cjs` launches the desktop app and exercises the Claude Desktop connector. Both need `playwright` installed.
 
 ## Layout
 
 ```
-electron/      desktop shell (window, menus, file dialogs, Claude API calls)
+electron/      desktop shell (window, menus, file dialogs, Claude API calls, Claude Desktop bridge)
+mcp/           Claude Desktop connector
 server/        session relay
-src/           the app: viewer.ts, draw.ts, symbols.ts, geometry.ts, exportpdf.ts, assistant.ts, collab.ts, main.ts
+src/           the app: viewer.ts, draw.ts, symbols.ts, geometry.ts, analysis.ts, exportpdf.ts, paperwork.ts, assistant.ts, collab.ts, main.ts
 test/          end-to-end smoke test
 ```
 
 ## Known gaps
 
 - Markups are drawn into page content rather than written as native PDF annotations, so other apps show them but cannot edit them individually. Saved files carry a copy of the original PDF so Bellbeam can.
-- No OCR for scanned sheets, sheet compare/overlay, batch hyperlinks, or page thumbnails yet.
+- No OCR, so text search, sheet links and spec reading need PDFs with real text; scanned sheets only work through Claude looking at the image.
+- Find similar and revision compare work on pixels. Symbols at odd angles or scales are missed, and revisions must be the same sheet size and not shifted.
+- Field mode is a web app, not a native iOS app; there is no background sync while offline, only on-device autosave.
+- No page thumbnails yet.
 - The `.dmg` is unsigned; macOS will ask you to right-click → Open the first time.
 - Bellbeam is an independent project and is not affiliated with Bluebeam, Inc.

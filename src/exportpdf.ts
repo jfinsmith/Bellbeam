@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, degrees } from 'pdf-lib';
 import type { Markup } from './types';
-import { state, scaleFor } from './store';
+import { state, scaleFor, docMeta } from './store';
+import type { CostBasis } from './types';
 import { markupPrims } from './draw';
 import { mapPath, measure, r2 } from './geometry';
 
@@ -45,8 +46,15 @@ export async function buildPdf(editable = true): Promise<Uint8Array> {
       }
     }
   }
+  // sheet hyperlinks become real PDF link annotations, so they work in any viewer
+  for (const l of state.links) {
+    const page = pages[l.page], target = pages[l.target], info = state.pages[l.page]; if (!page || !target || !info) continue;
+    const [x1, y1] = info.viewport.convertToPdfPoint(l.x, l.y), [x2, y2] = info.viewport.convertToPdfPoint(l.x + l.w, l.y + l.h);
+    const annot = doc.context.obj({ Type: 'Annot', Subtype: 'Link', Rect: [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)], Border: [0, 0, 0], Dest: [target.ref, 'Fit'] });
+    page.node.addAnnot(doc.context.register(annot));
+  }
   if (editable) {
-    const data = JSON.stringify({ app: 'Bellbeam', version: 1, markups: state.markups, scales: state.scales, docScale: state.docScale });
+    const data = JSON.stringify({ app: 'Bellbeam', version: 2, markups: state.markups, ...docMeta() });
     await doc.attach(new TextEncoder().encode(data), 'bellbeam.json', { mimeType: 'application/json', description: 'Bellbeam editable markups' });
     await doc.attach(state.baseBytes, 'bellbeam-original.pdf', { mimeType: 'application/pdf', description: 'Original document before markups' });
   }
@@ -57,7 +65,7 @@ export interface Row { id: string; subject: string; type: string; label: string;
 export function markupRow(m: Markup): Row {
   const sc = scaleFor(m.page), ms = measure(m, sc);
   return {
-    id: m.id, subject: m.subject, type: m.type.replace('m-', ''), label: (m.text || '').replace(/\n/g, ' '), page: m.page + 1,
+    id: m.id, subject: m.subject, type: m.type.replace('m-', ''), label: [m.ref, (m.text || '').replace(/\n/g, ' '), m.photos?.length ? `[${m.photos.length} photo${m.photos.length > 1 ? 's' : ''}]` : ''].filter(Boolean).join(' '), page: m.page + 1,
     measurement: ms?.text || '', length: r2(ms?.length ?? ms?.perimeter ?? 0), area: r2(ms?.area ?? 0), volume: r2(ms?.volume ?? 0), count: ms?.count ?? 0,
     author: m.author, date: m.modified.slice(0, 10), status: m.status, color: m.style.stroke, unit: sc.unit,
   };
@@ -67,12 +75,31 @@ export function markupsCsv(): string {
   const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   return [cols.join(','), ...state.markups.map(markupRow).map(r => cols.map(c => q(r[c])).join(','))].join('\n');
 }
-/** Takeoff totals grouped by subject. */
-export function takeoff() {
-  const g = new Map<string, { subject: string; items: number; count: number; length: number; area: number; volume: number; unit: string }>();
+export interface TakeoffRow { subject: string; items: number; count: number; length: number; area: number; volume: number; unit: string; basis: CostBasis; qty: number; qtyUnit: string; price: number; cost: number }
+/** Takeoff totals grouped by subject, priced with the unit costs set for each subject. */
+export function takeoff(): TakeoffRow[] {
+  const g = new Map<string, TakeoffRow>();
   for (const r of state.markups.map(markupRow)) {
-    const k = r.subject + '|' + r.unit, t = g.get(k) || { subject: r.subject, items: 0, count: 0, length: 0, area: 0, volume: 0, unit: r.unit };
+    const k = r.subject + '|' + r.unit, t = g.get(k) || { subject: r.subject, items: 0, count: 0, length: 0, area: 0, volume: 0, unit: r.unit, basis: 'count' as CostBasis, qty: 0, qtyUnit: 'ea', price: 0, cost: 0 };
     t.items++; t.count += r.count; t.length += r.length; t.area += r.area; t.volume += r.volume; g.set(k, t);
   }
-  return [...g.values()].map(t => ({ ...t, length: r2(t.length), area: r2(t.area), volume: r2(t.volume) })).sort((a, b) => a.subject.localeCompare(b.subject));
+  return [...g.values()].map(t => {
+    const uc = state.costs[t.subject], ft = t.unit === 'ft';
+    const basis: CostBasis = uc?.basis || (t.volume ? 'volume' : t.area ? 'area' : t.length ? 'length' : 'count');
+    const qty = basis === 'volume' ? (ft ? t.volume / 27 : t.volume) : basis === 'area' ? t.area : basis === 'length' ? t.length : t.count || t.items;
+    const qtyUnit = basis === 'volume' ? (ft ? 'cy' : t.unit + '³') : basis === 'area' ? (ft ? 'sf' : t.unit + '²') : basis === 'length' ? (ft ? 'lf' : t.unit) : 'ea';
+    const price = uc?.price || 0;
+    return { ...t, length: r2(t.length), area: r2(t.area), volume: r2(t.volume), basis, qty: r2(qty), qtyUnit, price, cost: r2(qty * price) };
+  }).sort((a, b) => a.subject.localeCompare(b.subject));
+}
+export function budgetSummary() {
+  const estimate = r2(takeoff().reduce((t, r) => t + r.cost, 0));
+  const sum = (st: string) => r2(state.changeOrders.filter(c => c.status === st).reduce((t, c) => t + c.amount, 0));
+  const base = state.budget || estimate;
+  return { estimate, budget: base, approved: sum('Approved'), pending: sum('Pending'), revised: r2(base + sum('Approved')), exposure: r2(base + sum('Approved') + sum('Pending')) };
+}
+export function estimateCsv(): string {
+  const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`, rows = takeoff(), b = budgetSummary();
+  return [['Subject', 'Quantity', 'Unit', 'Unit cost', 'Extended'].join(','), ...rows.map(r => [q(r.subject), r.qty, r.qtyUnit, r.price, r.cost].join(',')), `"Estimate total",,,,${b.estimate}`, '',
+    ['CO #', 'Title', 'Status', 'Amount'].join(','), ...state.changeOrders.map(c => [q(c.no), q(c.title), c.status, c.amount].join(',')), `"Budget",,,${b.budget}`, `"Approved changes",,,${b.approved}`, `"Revised budget",,,${b.revised}`, `"Pending exposure",,,${b.exposure}`].join('\n');
 }

@@ -2,6 +2,13 @@
 // Run with `npm run relay` on any machine every participant can reach. PORT defaults to 8787.
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Also serves the built app, so tablets and phones on the same network can open http://<this-machine>:PORT/
+const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
 const PORT = +(process.env.PORT || 8787);
 const MAX_PDF = 300 * 1024 * 1024;
@@ -14,7 +21,11 @@ const server = http.createServer((req, res) => {
   const m = url.pathname.match(/^\/rooms\/([\w-]{3,40})\/pdf$/);
   if (req.method === 'OPTIONS') { res.writeHead(204, cors).end(); return; }
   if (url.pathname === '/health') { res.writeHead(200, cors).end('ok'); return; }
-  if (!m) { res.writeHead(404, cors).end('not found'); return; }
+  if (!m) {
+    const file = path.normalize(path.join(DIST, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname)));
+    if (req.method === 'GET' && file.startsWith(DIST) && fs.existsSync(file) && fs.statSync(file).isFile()) { res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' }); fs.createReadStream(file).pipe(res); return; }
+    res.writeHead(404, cors).end('not found'); return;
+  }
   const r = room(m[1]);
   if (req.method === 'GET') {
     if (!r.pdf) { res.writeHead(404, cors).end('no pdf'); return; }

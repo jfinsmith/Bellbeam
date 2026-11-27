@@ -1,4 +1,4 @@
-import type { Markup, Scale, Style, MarkupType, Pt } from './types';
+import type { Markup, Scale, Style, MarkupType, Pt, Link, UnitCost, ChangeOrder, RefDoc } from './types';
 import { DEFAULT_SCALE } from './geometry';
 
 type Ev = 'doc' | 'markups' | 'selection' | 'tool' | 'zoom' | 'draft';
@@ -24,6 +24,13 @@ export const state = {
   scales: {} as Record<number, Scale>,
   docScale: null as Scale | null,
   zoom: 1,
+  costs: {} as Record<string, UnitCost>,
+  changeOrders: [] as ChangeOrder[],
+  budget: 0,
+  counters: {} as Record<string, number>,
+  links: [] as Link[],
+  sheets: [] as string[], // sheet number per page ('' when none found)
+  refs: [] as RefDoc[], // reference documents (older revisions, specs); not saved with the file
   author: localStorage.getItem('bb.author') || 'Me',
   dirty: false,
 };
@@ -107,5 +114,13 @@ export function select(ids: string[], additive = false) {
 export function setTool(t: string) { state.tool = t; emit('tool'); }
 export function resetDoc() {
   state.markups = []; state.selection.clear(); state.scales = {}; state.docScale = null; state.dirty = false;
+  state.costs = {}; state.changeOrders = []; state.budget = 0; state.counters = {}; state.links = []; state.sheets = [];
   undoStack.length = 0; redoStack.length = 0;
 }
+
+/** Everything besides markups that is saved with the file and shared in a session. */
+const META = ['scales', 'docScale', 'costs', 'changeOrders', 'budget', 'counters', 'links', 'sheets'] as const;
+export function docMeta() { const o: any = {}; for (const k of META) o[k] = (state as any)[k]; return o; }
+export function applyMeta(o: any) { if (!o) return; for (const k of META) if (o[k] !== undefined) (state as any)[k] = o[k]; }
+/** Call after changing any meta field so it is saved, re-rendered and synced. */
+export function metaChanged() { state.dirty = true; emit('doc'); emit('markups'); }

@@ -1,7 +1,7 @@
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { Markup, MarkupType, Pt } from './types';
-import { state, on, emit, scaleFor, makeMarkup, addMarkups, updateMarkups, deleteMarkups, select, setTool, byId, mutate, resetDoc, uid } from './store';
+import { state, on, emit, scaleFor, makeMarkup, addMarkups, updateMarkups, deleteMarkups, select, setTool, byId, mutate, resetDoc, uid, applyMeta } from './store';
 import { markupPrims, primsToSvg } from './draw';
 import { bbox, dist, snap45, parseDistance, convert } from './geometry';
 import { askText, toast } from './dialogs';
@@ -13,6 +13,9 @@ export const ui = {
   marquee: null as { page: number; a: Pt; b: Pt } | null,
   cursors: {} as Record<string, { page: number; x: number; y: number; name: string; color: string }>,
   onCursor: null as ((page: number, x: number, y: number) => void) | null,
+  diff: {} as Record<number, string>, // revision-compare overlay per page
+  showDiff: true,
+  onRegion: null as ((page: number, r: [number, number, number, number]) => void) | null, // 'similar' tool result
 };
 
 const viewport = () => document.getElementById('viewport')!;
@@ -38,10 +41,16 @@ export async function openDocument(bytes: Uint8Array, name: string, path = '') {
     const vp = (await pdf.getPage(i)).getViewport({ scale: 1 });
     state.pages.push({ w: vp.width, h: vp.height, viewport: vp });
   }
-  if (saved) { state.markups = saved.markups || []; state.scales = saved.scales || {}; state.docScale = saved.docScale || null; }
+  if (saved) { state.markups = saved.markups || []; applyMeta(saved); }
   buildPages();
   fit('width');
   emit('doc'); emit('markups'); emit('selection');
+}
+
+export async function addReference(bytes: Uint8Array, name: string) {
+  const pdf = await pdfjs.getDocument({ data: bytes.slice() }).promise, pages = [];
+  for (let i = 1; i <= pdf.numPages; i++) { const vp = (await pdf.getPage(i)).getViewport({ scale: 1 }); pages.push({ w: vp.width, h: vp.height, viewport: vp }); }
+  state.refs.push({ name, pdf, bytes, pages }); emit('doc');
 }
 
 let observer: IntersectionObserver | null = null;
@@ -126,6 +135,8 @@ export function renderOverlay(i: number) {
   const d = pageEl(i); if (!d) return;
   const sc = scaleFor(i), z = state.zoom;
   let s = '';
+  if (ui.diff[i] && ui.showDiff) s += `<image href="${ui.diff[i]}" x="0" y="0" width="${state.pages[i].w}" height="${state.pages[i].h}" preserveAspectRatio="none" pointer-events="none"/>`;
+  state.links.forEach((l, k) => { if (l.page === i) s += `<rect data-link="${k}" x="${l.x}" y="${l.y}" width="${l.w}" height="${l.h}" fill="#2563eb" fill-opacity=".12" stroke="#2563eb" stroke-width="${0.8 / z}" style="cursor:pointer"><title>Go to ${l.label}</title></rect>`; });
   for (const m of state.markups) if (m.page === i) s += `<g data-id="${m.id}">${m.type === 'note' && m.text ? `<title>${m.text.replace(/</g, '&lt;')}</title>` : ''}${primsToSvg(markupPrims(m, sc), true)}</g>`;
   if (ui.draft && ui.draft.page === i) s += `<g opacity=".85" pointer-events="none">${primsToSvg(markupPrims(ui.draft, sc))}</g>`;
   for (const id of state.selection) {
@@ -236,14 +247,31 @@ export function initInteractions() {
     if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(state.zoom * Math.exp(-e.deltaY * 0.01), { x: e.clientX, y: e.clientY }); }
   }, { passive: false });
 
+  const touches = new Map<number, { x: number; y: number }>(); let pinch = 0;
+  vp.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); }, true);
+  const endTouch = (e: PointerEvent) => { touches.delete(e.pointerId); if (touches.size < 2) pinch = 0; };
+  vp.addEventListener('pointerup', endTouch, true); vp.addEventListener('pointercancel', endTouch, true);
+  vp.addEventListener('pointermove', e => {
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size !== 2) return;
+    e.stopPropagation();
+    const [a, b] = [...touches.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinch) setZoom(state.zoom * d / pinch, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }); else { drag = null; cancelDraft(); ui.marquee = null; }
+    pinch = d;
+  }, true);
+
   vp.addEventListener('pointerdown', async e => {
-    if (e.button === 2) return;
+    if (e.button === 2 || touches.size > 1) return;
     const tool = state.tool, tgt = e.target as HTMLElement;
     if (e.button === 1 || tool === 'pan' || spaceDown) { drag = { k: 'pan', x: e.clientX, y: e.clientY, sl: vp.scrollLeft, st: vp.scrollTop }; vp.setPointerCapture(e.pointerId); return; }
     const hit = evPoint(e); if (!hit) { if (tool === 'select') select([]); return; }
     const { page, p } = hit;
     const id = (tgt.closest?.('[data-id]') as HTMLElement | null)?.dataset.id;
     vp.setPointerCapture(e.pointerId);
+    const lk = (tgt as any).dataset?.link;
+    if (lk != null && (tool === 'select') && !id) { const l = state.links[+lk]; if (l) { goToPage(l.target); return; } }
+    if (tool === 'similar') { ui.marquee = { page, a: p, b: p }; drag = { k: 'marquee', page }; return; }
     if (tool === 'select') {
       const h = tgt.dataset?.h;
       if (h != null && state.selection.size === 1) { const sid = [...state.selection][0]; drag = { k: 'handle', page, id: sid, h: +h, orig: byId(sid)!.pts.map(q => [...q] as Pt) }; return; }
@@ -307,6 +335,7 @@ export function initInteractions() {
       const m = byId(d.id)!, np = m.pts; m.pts = d.orig; updateMarkups([d.id], x => { x.pts = np; });
     } else if (d.k === 'marquee' && ui.marquee) {
       const b = bbox([ui.marquee.a, ui.marquee.b]); ui.marquee = null;
+      if (state.tool === 'similar') { renderOverlay(d.page); if (b.w > 4 && b.h > 4) ui.onRegion?.(d.page, [b.x, b.y, b.w, b.h]); return; }
       const ids = b.w + b.h < 3 ? [] : state.markups.filter(m => { if (m.page !== d.page) return false; const mb = bbox(m.pts); return mb.x >= b.x && mb.y >= b.y && mb.x2 <= b.x2 && mb.y2 <= b.y2; }).map(m => m.id);
       select(ids, e.shiftKey); renderOverlay(d.page);
     } else if (d.k === 'draw') await finishDraft();
@@ -344,7 +373,7 @@ export function initInteractions() {
       e.preventDefault(); const n = e.shiftKey ? 10 : 1, dx = k === 'arrowleft' ? -n : k === 'arrowright' ? n : 0, dy = k === 'arrowup' ? -n : k === 'arrowdown' ? n : 0;
       updateMarkups([...state.selection], m => { m.pts = m.pts.map(q => [q[0] + dx, q[1] + dy] as Pt); }); return;
     }
-    const keys: Record<string, string> = { v: 'select', h: 'pan', p: 'pen', i: 'highlight', l: 'line', a: 'arrow', r: 'rect', e: 'ellipse', c: 'cloud', g: 'polygon', t: 'text', q: 'callout', n: 'note', s: 'stamp', m: 'm-length', u: 'm-area', k: 'count', x: 'eraser' };
+    const keys: Record<string, string> = { v: 'select', h: 'pan', p: 'pen', i: 'highlight', l: 'line', a: 'arrow', r: 'rect', e: 'ellipse', c: 'cloud', g: 'polygon', t: 'text', q: 'callout', n: 'note', s: 'stamp', m: 'm-length', u: 'm-area', k: 'count', x: 'eraser', f: 'similar' };
     if (keys[k]) { cancelDraft(); setTool(keys[k]); }
   });
   window.addEventListener('keyup', e => { if (e.key === ' ') spaceDown = false; });
@@ -353,13 +382,13 @@ export function initInteractions() {
 }
 
 /** Render a page to a JPEG data URL (used by Claude's view_page tool). Longest side = maxPx. */
-export async function pageImage(i: number, maxPx = 1568, withMarkups = true): Promise<{ data: string; k: number; w: number; h: number }> {
-  const p = state.pages[i], k = maxPx / Math.max(p.w, p.h);
-  const page = await state.pdf.getPage(i + 1), vp = page.getViewport({ scale: k });
+export async function pageImage(i: number, maxPx = 1568, withMarkups = true, ref?: import('./types').RefDoc): Promise<{ data: string; k: number; w: number; h: number }> {
+  const p = (ref ? ref.pages : state.pages)[i], k = maxPx / Math.max(p.w, p.h);
+  const page = await (ref ? ref.pdf : state.pdf).getPage(i + 1), vp = page.getViewport({ scale: k });
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
   const ctx = c.getContext('2d')!; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: ctx, viewport: vp }).promise;
-  if (withMarkups) {
+  if (withMarkups && !ref) {
     const sc = scaleFor(i);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${c.width}" height="${c.height}" viewBox="0 0 ${p.w} ${p.h}">${state.markups.filter(m => m.page === i).map(m => primsToSvg(markupPrims(m, sc))).join('')}</svg>`;
     const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);

@@ -6,7 +6,14 @@ import { SCALE_PRESETS } from './geometry';
 import { searchSymbols, symbolById, CATEGORIES } from './symbols';
 import { markupRow, takeoff } from './exportpdf';
 import { bridge } from './platform';
+import type { RefDoc, CostBasis } from './types';
+import { textItems, findSimilar, compareRevision, buildSheetLinks } from './analysis';
+import { createDocument, DOC_KINDS } from './paperwork';
+import { ui, renderAll } from './viewer';
+import { metaChanged, uid } from './store';
+import { budgetSummary } from './exportpdf';
 
+export const toolDefs = () => TOOLS;
 export const MODEL = localStorage.getItem('bb.model') || 'claude-opus-5-5';
 
 const SYSTEM = `You are Claude, built into Bellbeam, a PDF markup and takeoff application used by general contractors, superintendents, project engineers and estimators. You operate the app through tools on the user's behalf: reading drawings and specs, placing markups, measuring, and summarising.
@@ -22,15 +29,19 @@ Working style
 - Give every markup a clear subject (for example "RFI", "Punch – Paint", "Duplex Receptacle") so the markups list and takeoff group sensibly. Use search_symbols to find the right catalog symbol for counts and trade items.
 - Counting or locating items from an image is an estimate. Say when a count comes from visual inspection, and place a markup on each item you counted so the user can verify.
 - You cannot see the page unless you call view_page; never describe drawing content you have not looked at.
+- Takeoff counts: use find_similar on one clear example rather than counting by eye, then mark every hit.
+- Reference documents (older revisions, spec books) are read with the reference parameter. For a spec cross-check, read the relevant spec sections and the drawing notes, then report each conflict with both locations and cloud it on the drawing. Say when a requirement appears in only one of the two.
+- For revision narratives, run compare_revisions, then look at each changed region in both versions before describing it; group the changes by trade.
+- Never invent prices, quantities or contract terms. Ask for unit costs you were not given.
 - Keep replies short and practical. After making changes, say what you added and where. Do not delete or overwrite the user's existing markups unless asked.`;
 
 const MARKUP_TYPES: MarkupType[] = ['line', 'arrow', 'rect', 'ellipse', 'polygon', 'polyline', 'cloud', 'text', 'callout', 'note', 'stamp', 'symbol', 'count', 'highlight', 'm-length', 'm-polylength', 'm-area', 'm-volume', 'm-angle'];
 
 const TOOLS: Anthropic.Tool[] = [
   { name: 'get_document_info', description: 'File name, page count, each page\'s size in points and scale, the page the user is looking at, their current selection, and markup counts.', input_schema: { type: 'object', properties: {} } },
-  { name: 'view_page', description: 'Render a page (with existing markups) as an image so you can read the drawing. Optionally crop to a region in page points for more detail on large sheets.', input_schema: { type: 'object', properties: { page: { type: 'integer' }, region: { type: 'array', items: { type: 'number' }, description: '[x, y, width, height] in page points' } }, required: ['page'] } },
-  { name: 'get_page_text', description: 'Extract the text of a page (notes, schedules, title block, specs).', input_schema: { type: 'object', properties: { page: { type: 'integer' } }, required: ['page'] } },
-  { name: 'find_text', description: 'Search the document text. Returns each hit with its page and bounding box in page points, so markups can be placed exactly on it.', input_schema: { type: 'object', properties: { query: { type: 'string' }, page: { type: 'integer', description: 'Limit to one page' } }, required: ['query'] } },
+  { name: 'view_page', description: 'Render a page (with existing markups) as an image so you can read the drawing. Optionally crop to a region in page points for more detail on large sheets.', input_schema: { type: 'object', properties: { page: { type: 'integer' }, region: { type: 'array', items: { type: 'number' }, description: '[x, y, width, height] in page points' }, reference: { type: 'string', description: 'Name of a loaded reference document (older revision, spec book) to read instead of the open set' } }, required: ['page'] } },
+  { name: 'get_page_text', description: 'Extract the text of a page (notes, schedules, title block, specs).', input_schema: { type: 'object', properties: { page: { type: 'integer' }, reference: { type: 'string', description: 'Name of a loaded reference document (older revision, spec book) to read instead of the open set' } }, required: ['page'] } },
+  { name: 'find_text', description: 'Search the document text. Returns each hit with its page and bounding box in page points, so markups can be placed exactly on it.', input_schema: { type: 'object', properties: { query: { type: 'string' }, page: { type: 'integer', description: 'Limit to one page' }, reference: { type: 'string', description: 'Name of a loaded reference document (older revision, spec book) to read instead of the open set' } }, required: ['query'] } },
   { name: 'list_markups', description: 'List markups with id, type, subject, page, text, measurement, status and position. Filter by page, subject or status.', input_schema: { type: 'object', properties: { page: { type: 'integer' }, subject: { type: 'string' }, status: { type: 'string' } } } },
   { name: 'add_markups', description: 'Add one or more markups. Points are [x, y] pairs in page points. rect / ellipse / cloud take two opposite corners; line, arrow and m-length take two points; polygon, polyline, m-polylength, m-area and m-volume take three or more; m-angle takes three (vertex in the middle); text, note, stamp, symbol and count take one point; callout takes the arrow tip then the text position.', input_schema: { type: 'object', properties: { markups: { type: 'array', items: { type: 'object', properties: {
     type: { type: 'string', enum: MARKUP_TYPES }, page: { type: 'integer' }, points: { type: 'array', items: { type: 'array', items: { type: 'number' } } },
@@ -41,7 +52,14 @@ const TOOLS: Anthropic.Tool[] = [
   { name: 'delete_markups', description: 'Delete markups by id. Only when the user asked for it.', input_schema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } } }, required: ['ids'] } },
   { name: 'search_symbols', description: `Search the symbol catalog (categories: ${CATEGORIES.join('; ')}). Returns ids to use with add_markups.`, input_schema: { type: 'object', properties: { query: { type: 'string' }, category: { type: 'string' } }, required: ['query'] } },
   { name: 'set_scale', description: 'Set the drawing scale. Use a preset label exactly as listed, or give points_per_unit with a unit. Omit page to apply to the whole document.', input_schema: { type: 'object', properties: { page: { type: 'integer' }, preset: { type: 'string', description: SCALE_PRESETS.map(s => s.label).join(' | ') }, points_per_unit: { type: 'number' }, unit: { type: 'string', enum: ['ft', 'in', 'yd', 'm', 'cm', 'mm'] } } } },
-  { name: 'get_takeoff', description: 'Totals grouped by subject: item count, total length, area and volume in each page\'s scale unit.', input_schema: { type: 'object', properties: {} } },
+  { name: 'get_takeoff', description: 'Takeoff grouped by subject (count, length, area, volume, priced quantity and extended cost) plus the budget summary with change orders.', input_schema: { type: 'object', properties: {} } },
+  { name: 'find_similar', description: 'Visual search: given a box around ONE example of a drawn symbol, find every place on the sheets that looks the same (any 90° rotation). Returns boxes with a 0–1 score. Use this for takeoff counts instead of counting by eye; then place a symbol or count markup on each hit, and tell the user to spot-check low scores.', input_schema: { type: 'object', properties: { page: { type: 'integer' }, region: { type: 'array', items: { type: 'number' }, description: 'Tight [x, y, width, height] box around the example, in page points' }, pages: { type: 'array', items: { type: 'integer' }, description: 'Pages to search; default all' }, threshold: { type: 'number', description: '0.5–0.95, default 0.72. Lower finds more, with more false hits' } }, required: ['page', 'region'] } },
+  { name: 'list_references', description: 'Reference documents the user has loaded next to the open set (older revisions, specifications), with page counts.', input_schema: { type: 'object', properties: {} } },
+  { name: 'compare_revisions', description: 'Compare the open set with an older revision loaded as a reference. Returns the changed regions per page (pixel counts added and removed) and, by default, clouds each one. View the regions in both versions before describing what changed.', input_schema: { type: 'object', properties: { reference: { type: 'string' }, pages: { type: 'array', items: { type: 'integer' } }, place_clouds: { type: 'boolean' } }, required: ['reference'] } },
+  { name: 'create_document', description: `Create a numbered one-page PDF (${Object.entries(DOC_KINDS).map(([k, v]) => `${k} = ${v}`).join(', ')}) with a snapshot of the marked-up area and any field photos, and save it. Link it to a markup with markup_id.`, input_schema: { type: 'object', properties: { kind: { type: 'string', enum: Object.keys(DOC_KINDS) }, title: { type: 'string' }, body: { type: 'string', description: 'Plain text; blank lines between paragraphs' }, markup_id: { type: 'string' }, to: { type: 'string' }, cost_impact: { type: 'string' }, schedule_impact: { type: 'string' } }, required: ['kind', 'title', 'body'] } },
+  { name: 'set_unit_costs', description: 'Set unit prices for takeoff subjects so get_takeoff returns extended costs. basis picks which quantity is priced (count = each, length = lf, area = sf, volume = cy when the scale is in feet). Only use prices the user gave you or confirmed.', input_schema: { type: 'object', properties: { costs: { type: 'array', items: { type: 'object', properties: { subject: { type: 'string' }, price: { type: 'number' }, basis: { type: 'string', enum: ['count', 'length', 'area', 'volume'] } }, required: ['subject', 'price'] } } }, required: ['costs'] } },
+  { name: 'add_change_order', description: 'Log a change order against the budget.', input_schema: { type: 'object', properties: { title: { type: 'string' }, amount: { type: 'number' }, status: { type: 'string', enum: ['Pending', 'Approved', 'Rejected'] } }, required: ['title', 'amount'] } },
+  { name: 'build_sheet_links', description: 'Read each page\'s sheet number from its title block and hyperlink every reference to another sheet (detail and section callouts, "SEE A-501"). Returns the sheet index.', input_schema: { type: 'object', properties: {} } },
   { name: 'go_to', description: 'Scroll the user\'s view to a page, optionally selecting a markup.', input_schema: { type: 'object', properties: { page: { type: 'integer' }, markup_id: { type: 'string' } }, required: ['page'] } },
 ];
 
@@ -50,14 +68,13 @@ const pageIdx = (n: unknown) => { const i = Number(n) - 1; if (!Number.isInteger
 const needDoc = () => { if (!state.pdf) throw new Error('No document is open. Ask the user to open a PDF.'); };
 const isHex = (s: unknown): s is string => typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s);
 
-async function textItems(i: number) {
-  const page = await state.pdf.getPage(i + 1), vp = state.pages[i].viewport, tc = await page.getTextContent();
-  return (tc.items as any[]).filter(it => it.str?.trim()).map(it => {
-    const [x1, y1] = vp.convertToViewportPoint(it.transform[4], it.transform[5]);
-    const [x2, y2] = vp.convertToViewportPoint(it.transform[4] + it.width, it.transform[5] + (it.height || 8));
-    return { str: it.str as string, x: Math.round(Math.min(x1, x2)), y: Math.round(Math.min(y1, y2)), w: Math.round(Math.abs(x2 - x1)), h: Math.round(Math.abs(y2 - y1)) };
-  });
-}
+const refOf = (r: unknown): RefDoc | undefined => {
+  if (r == null || r === '') return undefined;
+  const ref = typeof r === 'number' ? state.refs[r - 1] : state.refs.find(x => x.name.toLowerCase().includes(String(r).toLowerCase()));
+  if (!ref) throw new Error(`No reference document matches "${r}". Loaded: ${state.refs.map(x => x.name).join(', ') || 'none (ask the user to add one in the Pages tab)'}`);
+  return ref;
+};
+const pageOf = (n: unknown, ref?: RefDoc) => { if (!ref) return pageIdx(n); const i = Number(n) - 1; if (!Number.isInteger(i) || i < 0 || i >= ref.pages.length) throw new Error(`page must be 1–${ref.pages.length} for ${ref.name}`); return i; };
 
 /** Execute one tool call against the live document. Exported so it can be tested without the API. */
 export async function runTool(name: string, input: any): Promise<ToolOut> {
@@ -69,13 +86,14 @@ export async function runTool(name: string, input: any): Promise<ToolOut> {
         markup_count: state.markups.length, pages: state.pages.slice(0, 200).map((p, i) => { const sc = scaleFor(i); return { page: i + 1, width_pt: Math.round(p.w), height_pt: Math.round(p.h), scale: sc.label, calibrated: sc !== undefined && !sc.label.startsWith('Not calibrated'), unit: sc.unit, points_per_unit: +sc.ppu.toFixed(4), markups: state.markups.filter(m => m.page === i).length }; }) });
     }
     case 'view_page': {
-      needDoc(); const i = pageIdx(input.page), p = state.pages[i];
-      const full = await pageImage(i, 1568);
+      const ref = refOf(input.reference); if (!ref) needDoc();
+      const i = pageOf(input.page, ref), p = (ref ? ref.pages : state.pages)[i];
+      const full = await pageImage(i, 1568, true, ref);
       const rg = Array.isArray(input.region) && input.region.length === 4 && input.region.every((n: unknown) => typeof n === 'number') ? input.region as number[] : null;
       if (!rg) return [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: full.data } },
         { type: 'text', text: `Page ${i + 1}, ${full.w}×${full.h} px image of a ${Math.round(p.w)}×${Math.round(p.h)} pt page. page_pt = image_px × ${(1 / full.k).toFixed(4)}.` }];
       const [rx, ry, rw, rh] = [Math.max(0, rg[0]), Math.max(0, rg[1]), Math.min(p.w, rg[2]), Math.min(p.h, rg[3])];
-      const k = Math.min(4, 1568 / Math.max(rw, rh)), big = await pageImage(i, Math.min(6000, Math.max(p.w, p.h) * k));
+      const k = Math.min(4, 1568 / Math.max(rw, rh)), big = await pageImage(i, Math.min(6000, Math.max(p.w, p.h) * k), true, ref);
       const c = document.createElement('canvas'); c.width = Math.round(rw * big.k); c.height = Math.round(rh * big.k);
       const img = new Image(); img.src = 'data:image/jpeg;base64,' + big.data; await img.decode();
       c.getContext('2d')!.drawImage(img, -rx * big.k, -ry * big.k);
@@ -83,17 +101,19 @@ export async function runTool(name: string, input: any): Promise<ToolOut> {
         { type: 'text', text: `Crop of page ${i + 1} starting at (${Math.round(rx)}, ${Math.round(ry)}) pt. page_pt = (${Math.round(rx)}, ${Math.round(ry)}) + image_px × ${(1 / big.k).toFixed(4)}.` }];
     }
     case 'get_page_text': {
-      needDoc(); const items = await textItems(pageIdx(input.page));
+      const ref = refOf(input.reference); if (!ref) needDoc();
+      const items = await textItems(pageOf(input.page, ref), ref);
       let out = '', lastY = -1e9;
       for (const it of items.sort((a, b) => a.y - b.y || a.x - b.x)) { out += (Math.abs(it.y - lastY) > 3 ? '\n' : ' ') + it.str; lastY = it.y; }
       out = out.trim();
       return out ? (out.length > 30000 ? out.slice(0, 30000) + `\n[truncated: ${out.length - 30000} more characters; use find_text for specifics]` : out) : 'No extractable text on this page (it may be a scanned image; use view_page).';
     }
     case 'find_text': {
-      needDoc(); const q = String(input.query || '').toLowerCase().trim(); if (!q) throw new Error('query is required');
-      const pagesToScan = input.page != null ? [pageIdx(input.page)] : state.pages.map((_, i) => i);
+      const ref = refOf(input.reference); if (!ref) needDoc();
+      const q = String(input.query || '').toLowerCase().trim(); if (!q) throw new Error('query is required');
+      const pagesToScan = input.page != null ? [pageOf(input.page, ref)] : (ref ? ref.pages : state.pages).map((_, i) => i);
       const hits: any[] = []; let total = 0;
-      for (const i of pagesToScan) for (const it of await textItems(i)) if (it.str.toLowerCase().includes(q)) { total++; if (hits.length < 150) hits.push({ page: i + 1, text: it.str.slice(0, 120), x: it.x, y: it.y, w: it.w, h: it.h }); }
+      for (const i of pagesToScan) for (const it of await textItems(i, ref)) if (it.str.toLowerCase().includes(q)) { total++; if (hits.length < 150) hits.push({ page: i + 1, text: it.str.slice(0, 120), x: it.x, y: it.y, w: it.w, h: it.h }); }
       return JSON.stringify({ total, returned: hits.length, hits });
     }
     case 'list_markups': {
@@ -146,7 +166,42 @@ export async function runTool(name: string, input: any): Promise<ToolOut> {
       if (!sc) throw new Error('Give a preset label exactly as listed, or points_per_unit with unit');
       setScale(sc, page); return JSON.stringify({ ok: true, scale: sc.label, applies_to: page == null ? 'all pages' : `page ${page + 1}` });
     }
-    case 'get_takeoff': return JSON.stringify(takeoff());
+    case 'get_takeoff': return JSON.stringify({ takeoff: takeoff(), budget: budgetSummary(), change_orders: state.changeOrders });
+    case 'find_similar': {
+      needDoc(); const i = pageIdx(input.page), rg = input.region;
+      if (!Array.isArray(rg) || rg.length !== 4 || rg.some((n: unknown) => typeof n !== 'number') || rg[2] < 3 || rg[3] < 3) throw new Error('region must be [x, y, width, height] in page points');
+      const pages = Array.isArray(input.pages) && input.pages.length ? input.pages.map(pageIdx) : undefined;
+      const thr = typeof input.threshold === 'number' ? Math.max(0.5, Math.min(0.95, input.threshold)) : 0.72;
+      const hits = await findSimilar(i, rg as [number, number, number, number], pages, thr);
+      return JSON.stringify({ total: hits.length, returned: Math.min(hits.length, 500), note: 'Includes the example itself. Centre of each box = [x + w/2, y + h/2].', hits: hits.slice(0, 500).map(h => ({ page: h.page + 1, x: Math.round(h.x), y: Math.round(h.y), w: Math.round(h.w), h: Math.round(h.h), score: h.score })) });
+    }
+    case 'list_references': return JSON.stringify(state.refs.map((r, n) => ({ index: n + 1, name: r.name, page_count: r.pages.length })));
+    case 'compare_revisions': {
+      needDoc(); const ref = refOf(input.reference); if (!ref) throw new Error('reference is required');
+      const res = await compareRevision(ref, Array.isArray(input.pages) && input.pages.length ? input.pages.map(pageIdx) : undefined);
+      Object.assign(ui.diff, res.overlays); ui.showDiff = true;
+      if (input.place_clouds !== false && res.changes.length) addMarkups(res.changes.map(c => makeMarkup('cloud', c.page, [[c.x, c.y], [c.x + c.w, c.y + c.h]], { subject: 'Revision change', author: 'Compare', status: 'Open', style: { ...state.style, stroke: '#ea580c', fill: '', width: 1.5 } })));
+      renderAll();
+      return JSON.stringify({ compared_against: ref.name, changed_regions: res.changes.length, pages_skipped_size_mismatch: res.skipped, regions: res.changes.slice(0, 200).map(c => ({ page: c.page + 1, x: Math.round(c.x), y: Math.round(c.y), w: Math.round(c.w), h: Math.round(c.h), added_px: c.added, removed_px: c.removed })) });
+    }
+    case 'create_document': {
+      needDoc(); if (input.markup_id && !byId(input.markup_id)) throw new Error('unknown markup_id');
+      const d = await createDocument({ kind: String(input.kind), title: String(input.title || ''), body: String(input.body || ''), markupId: input.markup_id, to: input.to, costImpact: input.cost_impact, scheduleImpact: input.schedule_impact });
+      const saved = await bridge.save(d.bytes, d.fileName);
+      return JSON.stringify({ number: d.number, saved: !!saved, file: saved || 'user cancelled the save dialog' });
+    }
+    case 'set_unit_costs': {
+      if (!Array.isArray(input.costs)) throw new Error('costs must be an array');
+      for (const c of input.costs) if (c && typeof c.subject === 'string' && typeof c.price === 'number' && c.price >= 0) state.costs[c.subject] = { price: c.price, ...(['count', 'length', 'area', 'volume'].includes(c.basis) ? { basis: c.basis as CostBasis } : {}) };
+      metaChanged(); return JSON.stringify({ takeoff: takeoff(), budget: budgetSummary() });
+    }
+    case 'add_change_order': {
+      if (typeof input.amount !== 'number' || !input.title) throw new Error('title and amount are required');
+      const n = (state.counters.CO || 0) + 1; state.counters.CO = n;
+      state.changeOrders.push({ id: uid(), no: `CO-${String(n).padStart(3, '0')}`, title: String(input.title), amount: input.amount, status: ['Approved', 'Rejected'].includes(input.status) ? input.status : 'Pending' });
+      metaChanged(); return JSON.stringify(budgetSummary());
+    }
+    case 'build_sheet_links': { needDoc(); const r = await buildSheetLinks(); return JSON.stringify({ links_created: r.links, sheets: r.sheets.map((s, i) => ({ page: i + 1, sheet: s || null })) }); }
     case 'go_to': { needDoc(); const i = pageIdx(input.page), m = input.markup_id && byId(input.markup_id); if (m) { select([m.id]); goToPage(m.page, m.pts[0]); } else goToPage(i); return 'ok'; }
   }
   throw new Error(`Unknown tool ${name}`);

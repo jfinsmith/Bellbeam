@@ -1,16 +1,16 @@
 import type { Markup } from './types';
-import { state, onLocalChange, applyRemote, emit, on } from './store';
+import { state, onLocalChange, applyRemote, emit, on, docMeta, applyMeta } from './store';
 import { ui, openDocument, renderOverlay } from './viewer';
 import { toast } from './dialogs';
 
 const COLORS = ['#db2777', '#0891b2', '#7c3aed', '#ea580c', '#16a34a', '#ca8a04'];
 export const session = { ws: null as WebSocket | null, room: '', me: '', peers: new Map<string, string>(), onChange: () => {} };
-let lastScale = '';
-const scaleState = () => JSON.stringify({ scales: state.scales, docScale: state.docScale });
+let lastScale = '', ready = false; // ready: the room's state has been applied, so local meta changes may be sent
+const scaleState = () => JSON.stringify(docMeta());
 const sendMsg = (m: any) => { if (session.ws?.readyState === 1) session.ws.send(JSON.stringify(m)); };
 
 export async function joinSession(server: string, room: string, name: string) {
-  leaveSession();
+  leaveSession(); ready = false;
   const httpBase = server.replace(/^ws/, 'http').replace(/\/+$/, '');
   const ws = new WebSocket(`${server.replace(/^http/, 'ws').replace(/\/+$/, '')}/ws?room=${encodeURIComponent(room)}&name=${encodeURIComponent(name)}`);
   session.ws = ws; session.room = room;
@@ -27,12 +27,13 @@ export async function joinSession(server: string, room: string, name: string) {
       }
       if (m.markups.length) { state.markups = []; applyRemote(m.markups, []); }
       else if (state.markups.length) sendMsg({ t: 'put', markups: state.markups });
-      if (m.scale) { Object.assign(state, m.scale); lastScale = scaleState(); emit('markups'); emit('doc'); }
+      if (m.scale) { applyMeta(m.scale); lastScale = scaleState(); emit('markups'); emit('doc'); }
       else { lastScale = scaleState(); sendMsg({ t: 'scale', scale: JSON.parse(lastScale) }); }
+      ready = true;
       toast(`Joined session ${room}`);
     } else if (m.t === 'put') applyRemote(m.markups as Markup[], []);
     else if (m.t === 'del') applyRemote([], m.ids);
-    else if (m.t === 'scale') { state.scales = m.scale.scales || {}; state.docScale = m.scale.docScale || null; lastScale = scaleState(); emit('markups'); emit('doc'); }
+    else if (m.t === 'scale') { applyMeta(m.scale); lastScale = scaleState(); emit('markups'); emit('doc'); }
     else if (m.t === 'join') { session.peers.set(m.id, m.name); toast(`${m.name} joined`); }
     else if (m.t === 'bye') { session.peers.delete(m.id); const c = ui.cursors[m.id]; delete ui.cursors[m.id]; if (c) renderOverlay(c.page); }
     else if (m.t === 'cur') {
@@ -49,8 +50,9 @@ export async function joinSession(server: string, room: string, name: string) {
   session.onChange();
 }
 export function leaveSession() {
+  ready = false;
   const ws = session.ws; session.ws = null; session.room = ''; session.peers.clear();
   onLocalChange(null); ui.onCursor = null; ui.cursors = {};
   ws?.close(); session.onChange();
 }
-on('doc', () => { if (!session.ws) return; const s = scaleState(); if (s !== lastScale) { lastScale = s; sendMsg({ t: 'scale', scale: JSON.parse(s) }); } });
+on('doc', () => { if (!session.ws || !ready) return; const s = scaleState(); if (s !== lastScale) { lastScale = s; sendMsg({ t: 'scale', scale: JSON.parse(s) }); } });

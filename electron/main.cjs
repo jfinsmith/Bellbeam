@@ -79,6 +79,31 @@ ipcMain.handle('claude:create', async (_e, params) => {
   }
 });
 
+/* ---------- Claude Desktop bridge: a token-protected, localhost-only door for mcp/server.mjs ---------- */
+const http = require('node:http'), os = require('node:os'), crypto = require('node:crypto');
+const pending = new Map();
+ipcMain.on('mcp:result', (_e, { id, result, error }) => { const p = pending.get(id); if (p) { pending.delete(id); p({ result, error }); } });
+const callRenderer = (name, input) => new Promise(resolve => {
+  if (!win) return resolve({ error: 'Bellbeam has no window open.' });
+  const id = crypto.randomUUID(); pending.set(id, resolve); send('mcp:call', { id, name, input });
+  setTimeout(() => { if (pending.delete(id)) resolve({ error: 'Bellbeam did not answer in time.' }); }, 180000);
+});
+function startBridge() {
+  const token = crypto.randomBytes(24).toString('hex'), dir = path.join(os.homedir(), '.bellbeam');
+  const srv = http.createServer((req, res) => {
+    const reply = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+    if (req.headers.authorization !== `Bearer ${token}`) return reply(401, { error: 'unauthorized' });
+    if (req.method !== 'POST' || req.url !== '/call') return reply(404, { error: 'not found' });
+    let body = ''; req.on('data', c => { body += c; if (body.length > 4e6) req.destroy(); });
+    req.on('end', async () => { try { const { name, input } = JSON.parse(body); reply(200, await callRenderer(String(name), input)); } catch (e) { reply(400, { error: String(e) }); } });
+  });
+  srv.listen(0, '127.0.0.1', () => {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(dir, 'bridge.json'), JSON.stringify({ port: srv.address().port, token, pid: process.pid }), { mode: 0o600 });
+  });
+  app.on('will-quit', () => { try { fs.unlinkSync(path.join(dir, 'bridge.json')); } catch {} });
+}
+
 app.on('open-file', (e, p) => { e.preventDefault(); if (win && !win.webContents.isLoading()) send('open-file', readPdf(p)); else pendingFile = p; });
 app.whenReady().then(() => {
   protocol.handle('app', req => {
@@ -87,7 +112,7 @@ app.whenReady().then(() => {
     if (!file.startsWith(DIST)) return new Response('forbidden', { status: 403 });
     return net.fetch(pathToFileURL(file).toString());
   });
-  buildMenu(); createWindow();
+  buildMenu(); createWindow(); startBridge();
   app.on('activate', () => { if (!win) createWindow(); });
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

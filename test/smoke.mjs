@@ -56,7 +56,7 @@ try {
   assert.equal(add.errors.length, 1, 'bad page is rejected, rest are added'); assert.ok(add.added.length >= 4);
   const view = await page.evaluate(() => __bb.runTool('view_page', { page: 1 }));
   assert.equal(view[0].type, 'image'); assert.ok(view[0].source.data.length > 20000);
-  const tk = JSON.parse(await page.evaluate(() => __bb.runTool('get_takeoff', {})));
+  const tk = JSON.parse(await page.evaluate(() => __bb.runTool('get_takeoff', {}))).takeoff;
   console.log('takeoff:', tk.map(t => `${t.subject}: ${t.count || t.area || t.length}`).join(' | '));
   assert.equal(Math.round(tk.find(t => t.subject === 'Area').area), 624, '24ft x 26ft room = 624 sf');
   if (shots) { await page.click('[data-tool="select"]'); await page.click('[data-tab=symbols]'); await page.fill('#sym-q', ''); await page.screenshot({ path: `${shots}/app.png` }); }
@@ -81,7 +81,54 @@ try {
   await p2.waitForFunction(k => __bb.state.markups.length === k, n);
   await p2.evaluate(() => __bb.runTool('add_markups', { markups: [{ type: 'text', page: 1, points: [[400, 900]], text: 'From window 2' }] }));
   await page.waitForFunction(k => __bb.state.markups.length === k + 1, n);
+  assert.equal(await page.evaluate(() => __bb.state.docScale?.label), `1/4" = 1'-0"`, 'a joiner does not reset the session scale');
+  assert.equal(await p2.evaluate(() => __bb.state.docScale?.label), `1/4" = 1'-0"`, 'joiner receives the scale');
   console.log('session sync: ok');
+  // ---- 0.2 features ----
+  const run = (n, i) => page.evaluate(([n, i]) => __bb.runTool(n, i), [n, i]).then(r => typeof r === 'string' && /^[\[{]/.test(r) ? JSON.parse(r) : r);
+  assert.equal((await run('list_references', {})).length, 2, 'sample loads two reference documents');
+  const links = await run('build_sheet_links', {});
+  console.log('sheets:', links.sheets.map(s => s.sheet).join(', '), '| links:', links.links_created);
+  assert.deepEqual(links.sheets.map(s => s.sheet), ['A-101', 'A-501']); assert.ok(links.links_created >= 3);
+  const sim = await run('find_similar', { page: 1, region: [201, 177, 18, 26], pages: [1] });
+  console.log('find_similar receptacles on top wall:', sim.total, sim.hits.map(h => h.score).join(' '));
+  assert.ok(sim.total >= 5 && sim.total <= 9, 'visual search finds the matching receptacles without flooding');
+  const before = await page.evaluate(() => __bb.state.markups.length);
+  const cmp = await run('compare_revisions', { reference: 'previous' });
+  console.log('revision changes:', cmp.changed_regions, cmp.regions.map(r => `(${r.x},${r.y})`).join(' '));
+  assert.equal(cmp.changed_regions, 2, 'compare finds exactly the two receptacles added since the previous revision');
+  assert.equal(await page.evaluate(() => __bb.state.markups.length), before + cmp.changed_regions, 'each change is clouded');
+  assert.ok((await run('find_text', { query: 'finish coats', reference: 'spec' })).total >= 1, 'spec reference is searchable');
+  const priced = await run('set_unit_costs', { costs: [{ subject: 'Area', price: 4.5 }] });
+  assert.equal(priced.takeoff.find(t => t.subject === 'Area').cost, 2808, '624 sf x $4.50');
+  const bud = await run('add_change_order', { title: 'Add GFCI at break room', amount: 850, status: 'Approved' });
+  assert.equal(bud.revised, 2808 + 850);
+  const rfiTarget = await page.evaluate(() => __bb.state.markups.find(m => m.type === 'callout').id);
+  const [dl, docRes] = await Promise.all([page.waitForEvent('download'), run('create_document', { kind: 'RFI', title: 'GFCI at break room', body: 'Note 3 calls for GFCI at wet locations.\n\nPlease confirm the two receptacles at the break room counter are GFCI.', markup_id: rfiTarget })]);
+  await dl.saveAs('/tmp/bb-rfi.pdf'); assert.equal(docRes.number, 'RFI-001');
+  assert.equal(await page.evaluate(id => __bb.state.markups.find(m => m.id === id).ref, rfiTarget), 'RFI-001');
+  const { PDFDocument, PDFName } = createRequire(import.meta.url)('pdf-lib');
+  const outDoc = await PDFDocument.load(Buffer.from(await page.evaluate(async () => Array.from(await __bb.buildPdf(false)))));
+  const nAnn = outDoc.getPages().reduce((t, p) => t + (p.node.Annots()?.size() || 0), 0);
+  assert.equal(nAnn, links.links_created, 'saved PDF carries real link annotations'); void PDFName;
+  if (shots) { await page.click('#left [data-tab=pages]'); await page.selectOption('#l-view', 'takeoff'); await page.click('#right [data-tab=props]'); await page.evaluate(() => document.querySelector('#viewport').scrollTo(0, 0)); await page.waitForTimeout(300); await page.screenshot({ path: `${shots}/app-0.2.png` }); }
+  // autosave → reload → resume
+  const nNow = await page.evaluate(() => __bb.state.markups.length);
+  await page.waitForTimeout(1800); await page.evaluate(() => { __bb.state.dirty = false; }); await page.reload();
+  await page.waitForSelector('#b-recover:not([hidden])'); await page.click('#b-recover'); await page.waitForSelector('.page canvas[data-s]');
+  assert.equal(await page.evaluate(() => __bb.state.markups.length), nNow, 'autosave restores markups after a reload');
+  assert.equal(await page.evaluate(() => __bb.state.changeOrders.length), 1, 'and the change-order log');
+  // field mode on a tablet-sized touch screen
+  const tablet = await browser.newContext({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true, deviceScaleFactor: shots ? 2 : 1 });
+  const tp = await tablet.newPage(); tp.on('pageerror', e => errors.push(String(e)));
+  await tp.goto('http://localhost:4317/'); await tp.tap('#b-sample'); await tp.waitForSelector('.page canvas[data-s]');
+  assert.ok(await tp.evaluate(() => document.body.classList.contains('field')), 'touch tablets start in field mode');
+  await tp.tap('[data-fb=punch]'); const pb = await tp.locator('.page').first().boundingBox(); await tp.touchscreen.tap(pb.x + pb.width * 0.3, pb.y + pb.height * 0.4);
+  await tp.waitForSelector('.modal textarea'); await tp.fill('.modal textarea', 'Touch up paint at corner'); await tp.selectOption('.modal select', 'Paint');
+  tp.on('dialog', d => d.dismiss()); await tp.tap('.modal .primary');
+  await tp.waitForFunction(() => __bb.state.markups.some(m => m.subject === 'Punch – Paint' && m.text));
+  if (shots) { await tp.waitForTimeout(300); await tp.screenshot({ path: `${shots}/field.png` }); }
+  console.log('field mode punch: ok');
   assert.deepEqual(errors, [], 'no console errors');
   console.log('ALL PASSED');
 } catch (e) { failed = true; console.error('FAILED:', e.message); }
