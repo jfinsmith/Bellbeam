@@ -45,6 +45,12 @@ Pushes that do not change the version build the app but do not publish a release
 
 ## Features
 
+**Documents and pages**
+- Tabs for working on several PDFs at once; drag to reorder, ⌘W to close
+- Pages sidebar with thumbnails: drag to reorder, rotate, duplicate, delete, or copy a page to a new document; markups follow their pages
+- Drop a PDF on the Pages sidebar (or Insert PDF) to add its pages to the open document; drop it on the drawing to open it in a new tab
+- Combine tabs joins every open document into one
+
 **Viewing**
 - Multi-page PDF sets with zoom to cursor (⌘-scroll or pinch), fit width / fit page, pan, drag-and-drop open
 - Resizable, collapsible sidebars and markups list (drag the edges; ⌘[ and ⌘] toggle); contents reflow to fit
@@ -53,6 +59,7 @@ Pushes that do not change the version build the app but do not publish a release
 **Markup**
 - Pen, highlighter, line, arrow, rectangle, ellipse, polygon, polyline, revision cloud, text, callout, note, eraser
 - 14 review stamps (Approved, Revise & Resubmit, For Construction, As-Built, …)
+- Custom stamps saved in the app: your own wording with an optional name/date line, or an image such as a logo, signature or seal
 - 317 searchable trade symbols in 17 categories
 - Colour, fill, line width, opacity and font size per markup; subject and status workflow
 - Select, multi-select, marquee, move, reshape, nudge, copy/paste, duplicate, undo/redo
@@ -137,7 +144,7 @@ The relay syncs sessions and also serves the app, so an iPad or iPhone on the sa
 npm run build && npm test
 ```
 
-`node test/smoke.mjs` drives the built app in Chromium: drawing and measuring, symbol search, Claude's tools, visual search, revision compare, costs, documents, PDF links, save/reopen, autosave recovery, a two-window live session and a touch-tablet punch item. `node test/mcp.cjs` launches the desktop app and exercises the Claude Desktop connector, and `node test/update.cjs` runs the updater against a fake release server (popup, checksum rejection, download, swap, relaunch). All need `playwright`; the last two need a display (`xvfb-run -a npm test` on Linux).
+`node test/smoke.mjs` drives the built app in Chromium: drawing and measuring, symbol search, Claude's tools, visual search, revision compare, costs, documents, PDF links, save/reopen, tabs, page reordering/rotation/insertion, combining documents, custom stamps, autosave recovery, a two-window live session and a touch-tablet punch item. `node test/mcp.cjs` launches the desktop app and exercises the Claude Desktop connector, and `node test/update.cjs` runs the updater against a fake release server (popup, checksum rejection, download, swap, relaunch). All need `playwright`; the last two need a display (`xvfb-run -a npm test` on Linux).
 
 ## Layout
 
@@ -154,6 +161,7 @@ test/          end-to-end smoke test
 - Markups are drawn into page content rather than written as native PDF annotations, so other apps show them but cannot edit them individually. Saved files carry a copy of the original PDF so Bellbeam can.
 - No OCR, so text search, sheet links and spec reading need PDFs with real text; scanned sheets only work through Claude looking at the image.
 - Find similar and revision compare work on pixels. Symbols at odd angles or scales are missed, and revisions must be the same sheet size and not shifted.
+- Reordering, rotating, inserting or deleting pages cannot be undone with ⌘Z, and it clears sheet links (run Link sheets again). Documents are locked to one tab while a live session is running.
 - Field mode is a web app, not a native iOS app; there is no background sync while offline, only on-device autosave.
 - No page thumbnails yet.
 - Builds are not signed with an Apple Developer ID, so macOS asks for approval on first launch, and updates are verified by checksum and bundle identity rather than by Apple signature. Signing and notarising would remove both limits.

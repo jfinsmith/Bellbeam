@@ -23,7 +23,7 @@ export async function buildPdf(editable = true): Promise<Uint8Array> {
   if (!state.baseBytes) throw new Error('No document open');
   const doc = await PDFDocument.load(state.baseBytes, { ignoreEncryption: true });
   const font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const pages = doc.getPages();
+  const pages = doc.getPages(), images = new Map<string, any>();
   for (const m of state.markups) {
     const page = pages[m.page], info = state.pages[m.page]; if (!page || !info) continue;
     const toPdf = (x: number, y: number) => info.viewport.convertToPdfPoint(x, y) as [number, number];
@@ -38,6 +38,11 @@ export async function buildPdf(editable = true): Promise<Uint8Array> {
           borderColor: p.stroke ? hex(p.stroke) : undefined, borderWidth: p.stroke ? p.w ?? 1 : 0, borderOpacity: p.stroke ? p.o ?? 1 : undefined,
           borderDashArray: p.dash, borderLineCap: 1,
         });
+      } else if (p.k === 'i') {
+        let img = images.get(p.href);
+        if (!img) { const raw = Uint8Array.from(atob(p.href.split(',')[1]), ch => ch.charCodeAt(0)); img = p.href.startsWith('data:image/png') ? await doc.embedPng(raw) : await doc.embedJpg(raw); images.set(p.href, img); }
+        const [X, Y] = toPdf(p.x, p.y + p.h); // bottom-left corner as displayed
+        page.drawImage(img, { x: X, y: Y, width: p.w, height: p.h, rotate: degrees(rot), opacity: p.o ?? 1 });
       } else {
         const f = p.bold ? bold : font, s = ansi(p.s);
         const w = f.widthOfTextAtSize(s, p.size) * (p.anchor || 0) / 2;

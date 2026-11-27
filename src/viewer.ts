@@ -1,7 +1,7 @@
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { Markup, MarkupType, Pt } from './types';
-import { state, on, emit, scaleFor, makeMarkup, addMarkups, updateMarkups, deleteMarkups, select, setTool, byId, mutate, resetDoc, uid, applyMeta } from './store';
+import { state, on, emit, scaleFor, makeMarkup, addMarkups, updateMarkups, deleteMarkups, select, setTool, byId, mutate, resetDoc, uid, applyMeta, tabs, tabState, activeTab, stashTab, loadTab, newTab, clearHistory } from './store';
 import { markupPrims, primsToSvg } from './draw';
 import { bbox, dist, snap45, parseDistance, convert } from './geometry';
 import { askText, toast } from './dialogs';
@@ -22,8 +22,9 @@ const viewport = () => document.getElementById('viewport')!;
 const pagesEl = () => document.getElementById('pages')!;
 const pageEl = (i: number) => pagesEl().children[i] as HTMLElement | undefined;
 
-/* ---------- document loading ---------- */
-export async function openDocument(bytes: Uint8Array, name: string, path = '') {
+/* ---------- document loading + tabs ---------- */
+/** Open bytes with pdf.js. A PDF saved by Bellbeam carries its untouched original and editable markups; use those when present. */
+export async function readPdf(bytes: Uint8Array): Promise<{ pdf: any; base: Uint8Array; saved: any }> {
   let pdf = await pdfjs.getDocument({ data: bytes.slice() }).promise;
   let base = bytes, saved: any = null;
   const att = await pdf.getAttachments().catch(() => null);
@@ -33,18 +34,63 @@ export async function openDocument(bytes: Uint8Array, name: string, path = '') {
     if (meta) try { saved = JSON.parse(new TextDecoder().decode(meta.content)); } catch { /* ignore damaged sidecar */ }
     if (saved && orig) { base = new Uint8Array(orig.content); await pdf.destroy(); pdf = await pdfjs.getDocument({ data: base.slice() }).promise; }
   }
-  if (state.pdf) await state.pdf.destroy().catch(() => {});
-  resetDoc();
-  state.pdf = pdf; state.baseBytes = base; state.fileName = name; state.filePath = path;
-  state.pages = [];
-  for (let i = 1; i <= pdf.numPages; i++) {
-    const vp = (await pdf.getPage(i)).getViewport({ scale: 1 });
-    state.pages.push({ w: vp.width, h: vp.height, viewport: vp });
-  }
-  if (saved) { state.markups = saved.markups || []; applyMeta(saved); }
+  return { pdf, base, saved };
+}
+async function measurePages(pdf: any) {
+  const pages = [];
+  for (let i = 1; i <= pdf.numPages; i++) { const vp = (await pdf.getPage(i)).getViewport({ scale: 1 }); pages.push({ w: vp.width, h: vp.height, viewport: vp }); }
+  return pages;
+}
+function leaveTab() {
+  const t = activeTab(); if (!t) return;
+  t.scroll = [viewport().scrollLeft, viewport().scrollTop]; t.diff = ui.diff; stashTab();
+}
+/** Open a document in a new tab. `init` supplies markups and settings for documents built in the app (extracts, combined sets, recovery). */
+export async function openDocument(bytes: Uint8Array, name: string, path = '', init?: { markups?: Markup[]; meta?: any }) {
+  const { pdf, base, saved } = await readPdf(bytes);
+  const pages = await measurePages(pdf);
+  leaveTab(); newTab();
+  state.pdf = pdf; state.baseBytes = base; state.fileName = name; state.filePath = path; state.pages = pages;
+  const src = init ? { markups: init.markups, ...(init.meta || {}) } : saved;
+  if (src) { state.markups = src.markups || []; applyMeta(src); }
+  if (init) state.dirty = true;
+  ui.diff = {};
   buildPages();
   fit('width');
-  emit('doc'); emit('markups'); emit('selection');
+  emit('tabs'); emit('doc'); emit('markups'); emit('selection');
+}
+export function switchTab(i: number) {
+  if (i === tabState.active || !tabs[i]) return;
+  leaveTab(); loadTab(i);
+  const t = tabs[i]; ui.diff = t.diff; ui.draft = null;
+  buildPages(); viewport().scrollLeft = t.scroll[0]; viewport().scrollTop = t.scroll[1];
+  emit('tabs'); emit('doc'); emit('markups'); emit('selection'); emit('zoom');
+}
+export async function closeTab(i: number) {
+  const t = tabs[i]; if (!t) return;
+  if (i === tabState.active) stashTab();
+  await t.snap.pdf?.destroy().catch(() => {});
+  const wasActive = i === tabState.active;
+  tabs.splice(i, 1);
+  if (!wasActive) { if (i < tabState.active) tabState.active--; emit('tabs'); return; }
+  tabState.active = -1;
+  if (tabs.length) { loadTab(Math.min(i, tabs.length - 1)); const n = activeTab(); ui.diff = n.diff; buildPages(); viewport().scrollLeft = n.scroll[0]; viewport().scrollTop = n.scroll[1]; }
+  else { resetDoc(); state.pdf = null; state.baseBytes = null; state.pages = []; state.fileName = ''; state.filePath = ''; ui.diff = {}; buildPages(); }
+  emit('tabs'); emit('doc'); emit('markups'); emit('selection'); emit('zoom');
+}
+export function moveTab(from: number, to: number) {
+  if (from === to || !tabs[from] || to < 0 || to >= tabs.length) return;
+  const act = activeTab(); const [t] = tabs.splice(from, 1); tabs.splice(to, 0, t); tabState.active = tabs.indexOf(act); emit('tabs');
+}
+/** Swap the open document's pages for a rebuilt PDF (after reordering, deleting, rotating or inserting pages). Markups must already be remapped. */
+export async function replaceBase(bytes: Uint8Array) {
+  const pdf = await pdfjs.getDocument({ data: bytes.slice() }).promise, pages = await measurePages(pdf);
+  const old = state.pdf, sx = viewport().scrollLeft, sy = viewport().scrollTop;
+  state.pdf = pdf; state.baseBytes = bytes; state.pages = pages; state.dirty = true; ui.diff = {}; ui.draft = null;
+  state.selection.clear(); clearHistory();
+  await old?.destroy().catch(() => {});
+  buildPages(); viewport().scrollLeft = sx; viewport().scrollTop = sy;
+  emit('tabs'); emit('doc'); emit('markups'); emit('selection');
 }
 
 export async function addReference(bytes: Uint8Array, name: string) {
@@ -155,7 +201,7 @@ export function renderOverlay(i: number) {
   d.querySelector('svg')!.innerHTML = s;
 }
 function selBox(m: Markup) {
-  const b = bbox(m.pts), pad = (m.type === 'symbol' ? (m.size || 24) / 2 : m.type === 'stamp' ? (m.size || 18) * 2 : m.type === 'count' ? 7 : 3) + 2;
+  const b = bbox(m.pts), pad = (m.type === 'symbol' ? (m.size || 24) / 2 : m.type === 'stamp' ? (m.image ? Math.max(m.size || 120, (m.size || 120) * (m.aspect || 0.5)) / 2 : (m.size || 18) * (2 + (m.text || '').length * 0.3)) : m.type === 'count' ? 7 : 3) + 2;
   if (m.type === 'text' || m.type === 'callout' || m.type === 'note') {
     const lines = (m.text || 'Text').split('\n'), fs = m.style.fontSize, p = m.pts[m.pts.length - 1];
     const w = m.type === 'note' ? 18 : Math.max(...lines.map(l => l.length)) * fs * 0.53 + fs * 0.8, h = m.type === 'note' ? 18 : lines.length * fs * 1.25 + fs * 0.5;
@@ -231,7 +277,12 @@ async function placePoint(type: MarkupType, page: number, p: Pt) {
   const extra: Partial<Markup> = {};
   if (type === 'text') { const t = await askText('Text', '', { multiline: true, hint: '⌘↩ to confirm' }); if (!t) return; extra.text = t; }
   if (type === 'note') { const t = await askText('Note', '', { multiline: true }); if (!t) return; extra.text = t; }
-  if (type === 'stamp') { extra.text = state.stampText; extra.size = 16; }
+  if (type === 'stamp') {
+    const st = state.stamp, today = new Date().toLocaleDateString();
+    if (st?.kind === 'image') { extra.image = st.image; extra.aspect = st.aspect; extra.size = 130; extra.subject = st.name; }
+    else if (st) { extra.text = st.text; extra.size = 16; extra.subject = st.name; extra.style = { ...state.style, stroke: st.color || state.style.stroke }; extra.sub = st.sub === 'date' ? today : st.sub === 'name' ? state.author : st.sub === 'name-date' ? `${state.author} · ${today}` : undefined; }
+    else { extra.text = state.stampText; extra.size = 16; }
+  }
   if (type === 'symbol') {
     const { symbolById } = await import('./symbols'); const s = symbolById(state.symbolId); if (!s) { toast('Pick a symbol from the Symbols tab first'); return; }
     extra.symbolId = s.id; extra.size = state.symbolSize; extra.subject = s.name;

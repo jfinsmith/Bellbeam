@@ -12,7 +12,13 @@ import { ui, addReference, renderAll } from './viewer';
 import { findSimilar, compareRevision, buildSheetLinks } from './analysis';
 import { createDocument, DOC_KINDS } from './paperwork';
 import { askForm } from './dialogs';
-import { autosave, recoverable, recover, clearAutosave } from './autosave';
+import { autosave, recoverable, recover, forget } from './autosave';
+import { tabs, tabState } from './store';
+import { switchTab, closeTab, moveTab } from './viewer';
+import { movePage, deletePages, rotatePage, duplicatePage, insertPdfs, extractPages, combineTabs } from './structure';
+import { BUILTIN, STAMP_COLORS, loadStamps, saveStamp, deleteStamp, imageToStamp } from './stamps';
+import { markupPrims, primsToSvg } from './draw';
+import type { SavedStamp } from './types';
 import { applyMeta } from './store';
 import type { CostBasis, ChangeOrder } from './types';
 import { bridge, isDesktop } from './platform';
@@ -52,14 +58,51 @@ const GROUPS: [string, [string, string, string][]][] = [
     ['cloud', 'Cloud', 'C'], ['text', 'Text', 'T'], ['callout', 'Callout', 'Q'], ['note', 'Note', 'N'], ['stamp', 'Stamp', 'S'], ['symbol', 'Symbol', '']]],
   ['Measure', [['calibrate', 'Calibrate', ''], ['m-length', 'Length', 'M'], ['m-polylength', 'Polylength', ''], ['m-area', 'Area', 'U'], ['m-volume', 'Volume', ''], ['m-angle', 'Angle', ''], ['count', 'Count', 'K'], ['similar', 'Find similar', 'F']]],
 ];
-const STAMPS = ['APPROVED', 'APPROVED AS NOTED', 'REVISE & RESUBMIT', 'REJECTED', 'REVIEWED', 'FOR CONSTRUCTION', 'NOT FOR CONSTRUCTION', 'PRELIMINARY', 'AS-BUILT', 'VOID', 'RECEIVED', 'FIELD VERIFY', 'HOLD', 'COMPLETE'];
+function stampPreview(): string {
+  const st = state.stamp;
+  if (st?.kind === 'image') return `<img src="${st.image}" alt=""/>`;
+  const today = new Date().toLocaleDateString();
+  const m = { id: 'p', page: 0, type: 'stamp', pts: [[0, 0]], style: { ...state.style, stroke: st?.color || state.style.stroke, opacity: 1 }, text: st ? st.text : state.stampText, size: 16,
+    sub: st?.sub === 'date' ? today : st?.sub === 'name' ? state.author : st?.sub === 'name-date' ? `${state.author} · ${today}` : undefined, subject: '', author: '', created: '', modified: '', status: '' } as any;
+  const lines = String(m.text).split('\n'), w = Math.max(...lines.map(l => l.length), (m.sub || '').length * 0.5) * 9.6 + 34, h = 20 + lines.length * 19.2 + (m.sub ? 12 : 0);
+  return `<svg viewBox="${-w / 2} ${-h / 2} ${w} ${h}" width="${Math.min(220, w * 1.1)}">${primsToSvg(markupPrims(m, { ppu: 72, unit: 'in', label: '' }))}</svg>`;
+}
+async function newTextStamp() {
+  const v = await askForm('New text stamp', [{ key: 'text', label: 'Stamp wording (one or more lines)', multiline: true }, { key: 'sub', label: 'Second line', options: ['None', 'Date', 'My name', 'My name and date'] }, { key: 'color', label: 'Colour', options: Object.keys(STAMP_COLORS) }, { key: 'name', label: 'Name in the list (optional)' }], 'Save stamp');
+  const text = v?.text.trim(); if (!v || !text) return;
+  const st: SavedStamp = { id: uid(), kind: 'text', text, name: v.name.trim() || text.split('\n')[0].slice(0, 40), color: STAMP_COLORS[v.color], sub: ({ None: 'none', Date: 'date', 'My name': 'name', 'My name and date': 'name-date' } as const)[v.sub as 'None'] };
+  if (!saveStamp(st)) { toast('Could not save the stamp (storage is full)'); return; }
+  state.stamp = st; setTool('stamp'); toast(`Stamp "${st.name}" saved in Bellbeam`);
+}
+$<HTMLInputElement>('#stamp-img').addEventListener('change', async e => {
+  const inp = e.target as HTMLInputElement, f = inp.files?.[0]; inp.value = ''; if (!f) return;
+  try {
+    const im = await imageToStamp(f), name = await askText('Name for this stamp', f.name.replace(/\.[^.]+$/, '')); if (!name) return;
+    const st: SavedStamp = { id: uid(), kind: 'image', name, ...im };
+    if (!saveStamp(st)) { toast('Could not save the stamp (storage is full)'); return; }
+    state.stamp = st; setTool('stamp'); toast(`Stamp "${name}" saved in Bellbeam`);
+  } catch { toast('That image could not be read'); }
+});
 function renderTools() {
   $('#p-tools').innerHTML = GROUPS.map(([g, ts]) => `<h4>${g}</h4><div class="tgrid">${ts.map(([id, n, k]) => `<button class="tool${state.tool === id ? ' on' : ''}" data-tool="${id}" title="${n}${k ? ` (${k})` : ''}"><svg viewBox="0 0 20 20"><path d="${I[id]}"/></svg>${n}</button>`).join('')}</div>`).join('')
-    + `<h4>Stamp</h4><select id="stamp-sel" style="width:100%">${STAMPS.map(s => `<option${s === state.stampText ? ' selected' : ''}>${s}</option>`).join('')}</select>
+    + `<h4>Stamp</h4><select id="stamp-sel" style="width:100%"><optgroup label="Standard">${BUILTIN.map(s => `<option${!state.stamp && s === state.stampText ? ' selected' : ''}>${s}</option>`).join('')}</optgroup>
+        ${loadStamps().length ? `<optgroup label="My stamps">${loadStamps().map(s => `<option value="custom:${s.id}"${state.stamp?.id === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</optgroup>` : ''}</select>
+       <div id="stamp-prev">${stampPreview()}</div>
+       <div class="stamprow"><button data-stamp="new" title="Create a text stamp and save it in Bellbeam">+ Text stamp</button><button data-stamp="img" title="Use a logo, signature or seal image as a stamp">+ Image stamp</button>${state.stamp ? '<button data-stamp="del">Delete</button>' : ''}</div>
        <p class="muted">Click-to-place shapes: click each corner, double-click or press Enter to finish. Hold Shift to snap to 45°. Esc cancels.</p>`;
 }
 $('#p-tools').addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-tool]'); if (b) { setTool(b.dataset.tool!); if (b.dataset.tool === 'symbol') showTab('left', 'symbols'); } });
-$('#p-tools').addEventListener('change', e => { const t = e.target as HTMLSelectElement; if (t.id === 'stamp-sel') { state.stampText = t.value; setTool('stamp'); } });
+$('#p-tools').addEventListener('change', e => {
+  const t = e.target as HTMLSelectElement; if (t.id !== 'stamp-sel') return;
+  if (t.value.startsWith('custom:')) state.stamp = loadStamps().find(x => x.id === t.value.slice(7)) || null; else { state.stamp = null; state.stampText = t.value; }
+  setTool('stamp'); renderTools();
+});
+$('#p-tools').addEventListener('click', async e => {
+  const a = (e.target as HTMLElement).dataset.stamp;
+  if (a === 'new') await newTextStamp();
+  if (a === 'img') $<HTMLInputElement>('#stamp-img').click();
+  if (a === 'del' && state.stamp && confirm(`Delete the saved stamp "${state.stamp.name}"? Stamps already placed on drawings stay.`)) { deleteStamp(state.stamp.id); state.stamp = null; renderTools(); }
+});
 on('tool', () => { renderTools(); renderProps(); });
 
 /* ---------- symbols ---------- */
@@ -195,16 +238,25 @@ $('#l-toggle').addEventListener('click', () => { const l = $('#list'); l.classLi
 let listT = 0; on('markups', () => { clearTimeout(listT); listT = window.setTimeout(() => { renderList(); if (state.selection.size) renderProps(); }, 60); });
 
 /* ---------- toolbar: file / zoom / pages / scale ---------- */
-async function doOpen() { const f = await bridge.open(); if (f) await load(f.bytes, f.name, f.path); }
-async function load(bytes: Uint8Array, name: string, path = '') {
-  try { await openDocument(bytes, name, path); document.body.classList.add('has-doc'); }
+const locked = () => { if (session.ws) { toast('Leave the live session before switching or changing documents'); return true; } return false; };
+async function doOpen() { if (locked()) return; const f = await bridge.open(); if (f) await load(f.bytes, f.name, f.path); }
+async function load(bytes: Uint8Array, name: string, path = '', init?: { markups?: Markup[]; meta?: any }) {
+  if (path) { stashNames(); const i = tabs.findIndex(t => t.snap.filePath === path); if (i >= 0) { switchTab(i); return; } }
+  try { await openDocument(bytes, name, path, init); }
   catch (e) { toast(`Could not open ${name}: ${(e as Error).message}`, 5000); }
+}
+const stashNames = () => { const t = tabs[tabState.active]; if (t) { t.snap.filePath = state.filePath; t.snap.fileName = state.fileName; } };
+async function doClose(i = tabState.active) {
+  const t = tabs[i]; if (!t || locked()) return;
+  const dirty = i === tabState.active ? state.dirty : t.snap.dirty, name = i === tabState.active ? state.fileName : t.snap.fileName;
+  if (dirty && !confirm(`Close "${name}" without saving? Unsaved markups will be lost.`)) return;
+  await closeTab(i); await forget(t.id);
 }
 async function doSave(as = false) {
   if (!state.pdf) return;
   const out = await buildPdf(true);
   const p = await bridge.save(out, state.fileName.replace(/\.pdf$/i, '') + (state.filePath || isDesktop ? '.pdf' : ' (marked up).pdf'), as ? undefined : state.filePath || undefined);
-  if (p) { if (isDesktop) { state.filePath = p; state.fileName = p.split('/').pop()!; emit('doc'); } state.dirty = false; toast('Saved'); }
+  if (p) { if (isDesktop) { state.filePath = p; state.fileName = p.split('/').pop()!; } state.dirty = false; emit('doc'); emit('tabs'); toast('Saved'); }
 }
 async function doExport(kind: string) {
   if (!state.pdf) return; const base = state.fileName.replace(/\.pdf$/i, '');
@@ -235,13 +287,61 @@ $<HTMLSelectElement>('#scale').onchange = e => {
   if (state.pages.length === 1 || !Object.keys(state.scales).length && !state.docScale) setScale(sc); else setScale(sc, currentPage());
   toast(sc ? `Scale set to ${sc.label}` : 'Scale cleared');
 };
+const thumbs = new WeakMap<Uint8Array, Map<number, string>>();
+let thumbObs: IntersectionObserver | null = null;
+async function makeThumb(i: number, img: HTMLImageElement) {
+  const bytes = state.baseBytes, pdf = state.pdf; if (!bytes || !pdf) return;
+  let cache = thumbs.get(bytes); if (!cache) thumbs.set(bytes, cache = new Map());
+  if (!cache.has(i)) {
+    const page = await pdf.getPage(i + 1), vp = page.getViewport({ scale: 220 / Math.max(state.pages[i].w, state.pages[i].h) });
+    const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+    try { await page.render({ canvasContext: c.getContext('2d')!, viewport: vp }).promise; } catch { return; }
+    cache.set(i, c.toDataURL('image/jpeg', 0.7));
+  }
+  if (state.baseBytes === bytes) img.src = cache.get(i)!;
+}
 function renderPages() {
-  if (!state.pages.length) { $('#p-pages').innerHTML = '<p class="muted">No document open.</p>'; return; }
-  $('#p-pages').innerHTML = `<h4>Sheet set</h4><div class="row" style="margin-bottom:8px"><button data-pa="links" title="Read sheet numbers from title blocks and hyperlink every cross-reference">Link sheets</button><span class="muted">${state.links.length ? state.links.length + ' links' : ''}</span></div>`
-    + state.pages.map((p, i) => `<button class="pgbtn" data-pg="${i}"><span>${state.sheets[i] ? `<b>${esc(state.sheets[i])}</b> · p${i + 1}` : `Page ${i + 1}`}</span><small>${(p.w / 72).toFixed(0)}×${(p.h / 72).toFixed(0)} in · ${state.markups.filter(m => m.page === i).length} markups</small></button>`).join('')
+  const host = $('#p-pages'), top = host.scrollTop;
+  if (!state.pages.length) { host.innerHTML = '<p class="muted">No document open.</p>'; return; }
+  const cache = thumbs.get(state.baseBytes!), cur = currentPage();
+  host.innerHTML = `<h4>Pages</h4><div class="row" style="margin-bottom:8px;flex-wrap:wrap"><button data-pa="insert" title="Add the pages of another PDF to this document">+ Insert PDF</button><button data-pa="links" title="Read sheet numbers from title blocks and hyperlink every cross-reference">Link sheets</button><span class="muted">${state.links.length ? state.links.length + ' links' : ''}</span></div>
+    <div id="pgrid">${state.pages.map((p, i) => `<div class="pcard${i === cur ? ' on' : ''}" data-pg="${i}" draggable="true" style="--ar:${(p.w / p.h).toFixed(3)}" title="Drag to reorder">
+      <img class="th" data-th="${i}" alt="" ${cache?.has(i) ? `src="${cache.get(i)}"` : ''}/>
+      <div class="acts"><button data-pa="rot" data-i="${i}" title="Rotate 90°">⟳</button><button data-pa="dup" data-i="${i}" title="Duplicate page">⧉</button><button data-pa="ext" data-i="${i}" title="Copy this page to a new document">↗</button><button data-pa="del" data-i="${i}" title="Delete page">✕</button></div>
+      <div class="cap"><span>${state.sheets[i] ? `<b>${esc(state.sheets[i])}</b>` : `Page ${i + 1}`}</span><small>${state.markups.filter(m => m.page === i).length || ''}</small></div></div>`).join('')}</div>
+    <p class="muted dropnote">Drop a PDF here to add its pages to this document. Drop it on the drawing to open it in a new tab.</p>`
     + `<h4>Reference documents</h4>${state.refs.map((r, i) => `<div class="refrow"><span title="${esc(r.name)}">${esc(r.name)}</span><button data-pa="cmp" data-i="${i}" title="Compare the open set against this older revision">Compare</button><button data-pa="rm" data-i="${i}">✕</button></div>`).join('') || '<p class="muted">Add an older revision to compare against, or a spec book for Claude to cross-check.</p>'}
       <div class="row"><button data-pa="addref">+ Add reference PDF</button>${Object.keys(ui.diff).length ? `<label class="row"><input type="checkbox" data-pa="diff" ${ui.showDiff ? 'checked' : ''} style="width:auto;min-height:0"/> Show changes</label>` : ''}</div>`;
+  host.scrollTop = top;
+  thumbObs?.disconnect();
+  thumbObs = new IntersectionObserver(es => { for (const en of es) if (en.isIntersecting) { thumbObs!.unobserve(en.target); makeThumb(+(en.target as HTMLElement).dataset.th!, en.target as HTMLImageElement); } }, { root: host, rootMargin: '300px' });
+  host.querySelectorAll<HTMLImageElement>('img.th:not([src])').forEach(im => thumbObs!.observe(im));
 }
+/** Run a page-structure change with a busy note and a plain error if it fails. */
+async function pageOp(label: string, fn: () => Promise<unknown>) {
+  if (locked()) return;
+  toast(label, 120000);
+  try { await fn(); toast('Done'); } catch (e) { toast(`${label.replace(/…$/, '')} failed: ${(e as Error).message}`, 5000); }
+}
+// drag a page card to reorder
+let dragPage = -1;
+$('#p-pages').addEventListener('dragstart', e => { const c = (e.target as HTMLElement).closest<HTMLElement>('.pcard'); if (!c) return; dragPage = +c.dataset.pg!; c.classList.add('dragging'); e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('application/x-bellbeam-page', String(dragPage)); });
+$('#p-pages').addEventListener('dragend', () => { dragPage = -1; document.querySelectorAll('.pcard.dragging,.pcard.over').forEach(x => x.classList.remove('dragging', 'over')); });
+$('#p-pages').addEventListener('dragover', e => {
+  e.preventDefault(); e.stopPropagation();
+  document.querySelectorAll('.pcard.over').forEach(x => x.classList.remove('over'));
+  (e.target as HTMLElement).closest('.pcard')?.classList.add('over');
+  if (dragPage < 0) $('#p-pages').classList.add('dropping');
+});
+$('#p-pages').addEventListener('dragleave', e => { if (!$('#p-pages').contains(e.relatedTarget as Node)) $('#p-pages').classList.remove('dropping'); });
+$('#p-pages').addEventListener('drop', async e => {
+  e.preventDefault(); e.stopPropagation(); $('#p-pages').classList.remove('dropping'); document.body.classList.remove('dropping');
+  const card = (e.target as HTMLElement).closest<HTMLElement>('.pcard'), at = card ? +card.dataset.pg! : -1;
+  if (dragPage >= 0) { const from = dragPage; dragPage = -1; if (at >= 0 && at !== from) await pageOp('Moving page…', () => movePage(from, at > from ? at - 1 : at)); return; }
+  const files = [...(e.dataTransfer?.files || [])].filter(x => /\.pdf$/i.test(x.name)); if (!files.length) return;
+  if (!state.pdf) { for (const f of files) await load(new Uint8Array(await f.arrayBuffer()), f.name); return; }
+  await pageOp(`Adding ${files.map(f => f.name).join(', ')}…`, async () => { const n = await insertPdfs(await Promise.all(files.map(async f => new Uint8Array(await f.arrayBuffer()))), at >= 0 ? at : state.pages.length); toast(`${n} page(s) added`); });
+});
 async function runCompare(i: number) {
   const ref = state.refs[i]; toast('Comparing revisions…', 60000);
   const res = await compareRevision(ref); Object.assign(ui.diff, res.overlays); ui.showDiff = true;
@@ -250,31 +350,67 @@ async function runCompare(i: number) {
   toast(res.changes.length ? `${res.changes.length} changed area(s) clouded. Green = added, red = removed.` : 'No differences found.' + (res.skipped.length ? ` (${res.skipped.length} page(s) skipped: size differs)` : ''), 5000);
 }
 $('#p-pages').addEventListener('click', async e => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>('[data-pa]'); if (!t) return;
+  const t = (e.target as HTMLElement).closest<HTMLElement>('[data-pa]');
+  if (!t) { const c = (e.target as HTMLElement).closest<HTMLElement>('.pcard'); if (c) { goToPage(+c.dataset.pg!); document.querySelectorAll('.pcard.on').forEach(x => x.classList.remove('on')); c.classList.add('on'); } return; }
   const a = t.dataset.pa, i = +(t.dataset.i || 0);
+  if (a === 'insert') { const f = await bridge.open(); if (f) await pageOp(`Adding ${f.name}…`, () => insertPdfs([f.bytes])); }
+  if (a === 'rot') await pageOp('Rotating page…', () => rotatePage(i));
+  if (a === 'dup') await pageOp('Duplicating page…', () => duplicatePage(i));
+  if (a === 'ext') await pageOp('Copying page to a new document…', () => extractPages([i]));
+  if (a === 'del') {
+    if (state.pages.length < 2) { toast('A document needs at least one page'); return; }
+    const n = state.markups.filter(m => m.page === i).length;
+    if (confirm(`Delete page ${i + 1}${n ? ` and its ${n} markup(s)` : ''}? This cannot be undone.`)) await pageOp('Deleting page…', () => deletePages([i]));
+  }
   if (a === 'links') { toast('Reading title blocks…', 60000); const r = await buildSheetLinks(); toast(r.links ? `${r.sheets.filter(Boolean).length} sheets indexed, ${r.links} links created` : `${r.sheets.filter(Boolean).length} sheet numbers found; no cross-references to link`, 4000); }
   if (a === 'addref') { const f = await bridge.open(); if (f) { await addReference(f.bytes, f.name); toast(`Added reference ${f.name}`); } }
   if (a === 'rm') { state.refs.splice(i, 1); renderPages(); }
   if (a === 'cmp') await runCompare(i);
   if (a === 'diff') { ui.showDiff = (t as HTMLInputElement).checked; renderAll(); }
 });
-on('doc', () => { $('#pgn').textContent = `/ ${state.pages.length}`; $('#fname').textContent = state.fileName; document.title = state.fileName ? `${state.fileName} — Bellbeam` : 'Bellbeam'; renderScale(); renderPages(); });
-on('markups', renderPages);
+on('doc', () => { $('#pgn').textContent = `/ ${state.pages.length}`; $('#fname').textContent = state.fileName; document.title = state.fileName ? `${state.fileName} — Bellbeam` : 'Bellbeam'; renderScale(); renderPages(); document.body.classList.toggle('has-doc', !!state.pdf); });
+let pagesT = 0; on('markups', () => { clearTimeout(pagesT); pagesT = window.setTimeout(renderPages, 150); });
 
 /* ---------- drag & drop, menu, shortcuts ---------- */
-window.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dropping'); });
-window.addEventListener('dragleave', () => document.body.classList.remove('dropping'));
+window.addEventListener('dragover', e => { e.preventDefault(); if (dragPage < 0) document.body.classList.add('dropping'); });
+window.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
 window.addEventListener('drop', async e => {
   e.preventDefault(); document.body.classList.remove('dropping');
-  const f = [...(e.dataTransfer?.files || [])].find(x => /\.pdf$/i.test(x.name)); if (f) await load(new Uint8Array(await f.arrayBuffer()), f.name);
+  if (locked()) return;
+  // anywhere but the Pages sidebar: each dropped PDF opens in its own tab, leaving open documents alone
+  for (const f of [...(e.dataTransfer?.files || [])].filter(x => /\.pdf$/i.test(x.name))) await load(new Uint8Array(await f.arrayBuffer()), f.name);
 });
+
+/* ---------- document tabs ---------- */
+function renderTabs() {
+  stashNames();
+  $('#tabbar').innerHTML = tabs.map((t, i) => { const on = i === tabState.active, name = on ? state.fileName : t.snap.fileName, dirty = on ? state.dirty : t.snap.dirty;
+    return `<div class="tab${on ? ' on' : ''}" data-tab-i="${i}" draggable="true" title="${esc(name)}">${dirty ? '<i title="Unsaved changes"></i>' : ''}<span>${esc(name)}</span><button data-tab-x="${i}" title="Close (⌘W)">✕</button></div>`; }).join('')
+    + `<button data-tab-new title="Open another PDF (⌘O)">＋</button>${tabs.length > 1 ? '<button data-tab-combine title="Join every open document into one new document">Combine tabs</button>' : ''}`;
+}
+let dragTab = -1;
+$('#tabbar').addEventListener('click', async e => {
+  const t = e.target as HTMLElement;
+  if (t.dataset.tabX != null) { await doClose(+t.dataset.tabX); return; }
+  if (t.dataset.tabNew != null) { await doOpen(); return; }
+  if (t.dataset.tabCombine != null) { if (locked()) return; toast('Combining documents…', 120000); try { const n = await combineTabs(); toast(`Combined ${tabs.length - 1} documents into one (${n} pages). The originals are still open.`, 5000); } catch (err) { toast((err as Error).message, 5000); } return; }
+  const tab = t.closest<HTMLElement>('[data-tab-i]'); if (tab && !locked()) switchTab(+tab.dataset.tabI!);
+});
+$('#tabbar').addEventListener('auxclick', e => { const tab = (e.target as HTMLElement).closest<HTMLElement>('[data-tab-i]'); if (tab && e.button === 1) doClose(+tab.dataset.tabI!); });
+$('#tabbar').addEventListener('dragstart', e => { const tab = (e.target as HTMLElement).closest<HTMLElement>('[data-tab-i]'); if (tab) { dragTab = +tab.dataset.tabI!; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('application/x-bellbeam-tab', String(dragTab)); } });
+$('#tabbar').addEventListener('dragover', e => { if (dragTab < 0) return; e.preventDefault(); e.stopPropagation(); document.querySelectorAll('.tab.over').forEach(x => x.classList.remove('over')); (e.target as HTMLElement).closest('.tab')?.classList.add('over'); });
+$('#tabbar').addEventListener('drop', e => { if (dragTab < 0) return; e.preventDefault(); e.stopPropagation(); const tab = (e.target as HTMLElement).closest<HTMLElement>('[data-tab-i]'); if (tab) moveTab(dragTab, +tab.dataset.tabI!); dragTab = -1; });
+$('#tabbar').addEventListener('dragend', () => { dragTab = -1; document.querySelectorAll('.tab.over').forEach(x => x.classList.remove('over')); });
+on('tabs', renderTabs); on('markups', () => { const el = document.querySelector('.tab.on'); if (el && state.dirty && !el.querySelector('i')) renderTabs(); });
+
 const menu: Record<string, () => void> = { open: doOpen, save: () => doSave(), saveAs: () => doSave(true), exportFlat: () => doExport('flat'), exportCsv: () => doExport('csv'), undo, redo,
+  closeTab: () => doClose(), nextTab: () => { if (tabs.length > 1 && !locked()) switchTab((tabState.active + 1) % tabs.length); }, prevTab: () => { if (tabs.length > 1 && !locked()) switchTab((tabState.active - 1 + tabs.length) % tabs.length); },
   zoomIn: () => setZoom(state.zoom * 1.25), zoomOut: () => setZoom(state.zoom / 1.25), fitPage: () => fit('page'), fitWidth: () => fit('width') };
 bridge.onMenu(cmd => menu[cmd]?.());
 bridge.onOpenFile(f => load(f.bytes, f.name, f.path));
-if (!isDesktop) window.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); doSave(); } if ((e.metaKey || e.ctrlKey) && e.key === 'o') { e.preventDefault(); doOpen(); } });
+if (!isDesktop) window.addEventListener('keydown', e => { if (e.altKey && e.key.toLowerCase() === 'w') { e.preventDefault(); doClose(); } if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); doSave(); } if ((e.metaKey || e.ctrlKey) && e.key === 'o') { e.preventDefault(); doOpen(); } });
 // Desktop: a blocked unload would silently stop the window closing; unsaved work is covered by autosave + Resume instead.
-if (!isDesktop) window.addEventListener('beforeunload', e => { if (state.dirty) { e.preventDefault(); e.returnValue = ''; } });
+if (!isDesktop) window.addEventListener('beforeunload', e => { if (state.dirty || tabs.some(t => t.snap.dirty)) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- Claude panel ---------- */
 const chat = $('#chat');
@@ -321,9 +457,9 @@ $('#p-session').addEventListener('click', async e => {
   if (a === 'start' && !room) room = 'bb-' + Math.random().toString(36).slice(2, 8);
   if (room.length < 3) { toast('Enter a session code (3+ characters)'); return; }
   localStorage.setItem('bb.relay', srv);
-  try { await joinSession(srv, room, state.author); document.body.classList.toggle('has-doc', !!state.pdf); } catch (err) { toast((err as Error).message, 4000); leaveSession(); }
+  try { await joinSession(srv, room, state.author); } catch (err) { toast((err as Error).message, 4000); leaveSession(); }
 });
-session.onChange = () => { renderSession(); document.body.classList.toggle('has-doc', !!state.pdf); };
+session.onChange = () => { renderSession(); };
 
 /* ---------- visual search tool ---------- */
 ui.onRegion = async (page, region) => {
@@ -388,10 +524,12 @@ on('markups', () => {
 /* ---------- autosave + recovery, offline shell, Claude Desktop bridge ---------- */
 let saveT = 0; const queueSave = () => { clearTimeout(saveT); saveT = window.setTimeout(autosave, 1200); };
 on('markups', queueSave); on('doc', queueSave);
-recoverable().then(r => { const b = $('#b-recover'); if (r && r.count) { b.hidden = false; b.textContent = `Resume ${r.name} (${r.count} markups, ${new Date(r.at).toLocaleString()})`; } });
+recoverable().then(r => { const b = $('#b-recover'); if (r && (r.count || r.docs > 1)) { b.hidden = false; b.textContent = `Resume ${r.docs > 1 ? `${r.docs} documents` : r.names} (${r.count} markups, ${new Date(r.at).toLocaleString()})`; } });
 $('#b-recover').onclick = async () => {
-  const r = await recover(); if (!r) return;
-  await load(r.bytes, r.data.name, r.data.path || ''); state.markups = r.data.markups || []; applyMeta(r.data); state.dirty = true; emit('markups'); emit('doc');
+  let active = -1;
+  for (const r of await recover()) { const { name, path, markups, ...meta } = r.data; await load(r.bytes, name, path || '', { markups, meta }); if (r.active) active = tabState.active; }
+  if (active >= 0) switchTab(active);
+  await autosave();
 };
 if (!isDesktop && 'serviceWorker' in navigator && window.isSecureContext && !location.port.match(/^(5173|4317)$/)) navigator.serviceWorker.register('./sw.js').catch(() => {});
 (bridge as any).onMcp?.(async (req: { id: string; name: string; input: unknown }) => {
@@ -399,7 +537,6 @@ if (!isDesktop && 'serviceWorker' in navigator && window.isSecureContext && !loc
   try { (bridge as any).mcpReply(req.id, { result: req.name === '__tools' ? a.toolDefs() : await a.runTool(req.name, req.input) }); }
   catch (err) { (bridge as any).mcpReply(req.id, { error: (err as Error).message }); }
 });
-void clearAutosave;
 
 /* ---------- resizable / collapsible panels ---------- */
 const LIM = { left: [170, 560], right: [220, 640] } as const;
@@ -441,8 +578,8 @@ Object.assign(menu, { toggleLeft: () => togglePanel('left'), toggleRight: () => 
 initUpdates(autosave);
 
 /* ---------- boot ---------- */
-initInteractions(); renderTools(); renderSymbols(); renderProps(); renderList(); renderScale(); renderPages(); renderSession(); introChat(); renderField();
+initInteractions(); renderTools(); renderSymbols(); renderProps(); renderList(); renderScale(); renderPages(); renderSession(); introChat(); renderField(); renderTabs();
 if (localStorage.getItem('bb.field') || (!isDesktop && matchMedia('(pointer: coarse)').matches && innerWidth < 1100)) setField(true);
 $('#viewport').dataset.tool = 'select';
 // test / automation hook
-(window as any).__bb = { state, load, samplePdf, buildPdf, setTool, addReference, ui, runTool: (n: string, i: unknown) => import('./assistant').then(a => a.runTool(n, i)) };
+(window as any).__bb = { state, load, samplePdf, buildPdf, setTool, addReference, ui, tabs, tabState, switchTab, insertPdfs, movePage, rotatePage, deletePages, extractPages, combineTabs, loadStamps, saveStamp, runTool: (n: string, i: unknown) => import('./assistant').then(a => a.runTool(n, i)) };

@@ -60,13 +60,17 @@ export function markupPrims(m: Markup, sc: Scale): Prim[] {
       ];
     }
     case 'stamp': {
-      const size = m.size || 18, s = (m.text || 'STAMP').toUpperCase();
-      const tw = textWidth(s, size, true) + size * 1.2, h = size * 1.9;
-      return [
-        { k: 'p', d: rectPath(a[0] - tw / 2, a[1] - h / 2, tw, h), stroke, w: size / 7, fill: '#ffffff', fo: 0.85 },
-        { k: 'p', d: rectPath(a[0] - tw / 2 + size / 5, a[1] - h / 2 + size / 5, tw - size / 2.5, h - size / 2.5), stroke, w: size / 22 },
-        { k: 't', x: a[0], y: a[1] + size * 0.36, s, size, color: stroke, anchor: 1, bold: true },
+      if (m.image) { const wd = m.size || 120, ht = wd * (m.aspect || 0.5); return [{ k: 'i', x: a[0] - wd / 2, y: a[1] - ht / 2, w: wd, h: ht, href: m.image, o }]; }
+      const size = m.size || 18, lines = (m.text || 'STAMP').toUpperCase().split('\n'), sub = m.sub || '', ss = size * 0.48;
+      const tw = Math.max(...lines.map(l => textWidth(l, size, true)), sub ? textWidth(sub, ss) : 0) + size * 1.9;
+      const h = size * 0.7 + lines.length * size * 1.2 + (sub ? ss * 1.5 : 0), top = a[1] - h / 2;
+      const out: Prim[] = [
+        { k: 'p', d: rectPath(a[0] - tw / 2, top, tw, h), stroke, w: size / 7, fill: '#ffffff', fo: 0.85 },
+        { k: 'p', d: rectPath(a[0] - tw / 2 + size / 5, top + size / 5, tw - size / 2.5, h - size / 2.5), stroke, w: size / 22 },
       ];
+      lines.forEach((l, i) => out.push({ k: 't', x: a[0], y: top + size * 0.35 + (i + 1) * size * 1.2 - size * 0.28, s: l, size, color: stroke, anchor: 1, bold: true }));
+      if (sub) out.push({ k: 't', x: a[0], y: top + h - size * 0.35 - ss * 0.2, s: sub, size: ss, color: stroke, anchor: 1 });
+      return out;
     }
     case 'symbol': {
       const sym = symbolById(m.symbolId || ''); const size = m.size || 24;
@@ -104,6 +108,8 @@ export function primsToSvg(prims: Prim[], hit = false): string {
     if (p.k === 'p') {
       s += `<path d="${p.d}" fill="${p.fill || 'none'}" fill-opacity="${p.fo ?? 1}" stroke="${p.stroke || 'none'}" stroke-width="${p.w ?? 1}" stroke-opacity="${p.o ?? 1}" stroke-linejoin="round" stroke-linecap="round"${p.dash ? ` stroke-dasharray="${p.dash.join(' ')}"` : ''}/>`;
       if (hit) s += `<path d="${p.d}" fill="${p.fill ? 'transparent' : 'none'}" stroke="transparent" stroke-width="${Math.max(10, (p.w ?? 1) + 6)}" pointer-events="${p.fill ? 'all' : 'stroke'}"/>`;
+    } else if (p.k === 'i') {
+      s += `<image href="${p.href}" x="${r2(p.x)}" y="${r2(p.y)}" width="${r2(p.w)}" height="${r2(p.h)}" opacity="${p.o ?? 1}" preserveAspectRatio="none"${hit ? ' pointer-events="all"' : ''}/>`;
     } else {
       s += `<text x="${r2(p.x)}" y="${r2(p.y)}" font-size="${r2(p.size)}" fill="${p.color}" font-family="Helvetica, Arial, sans-serif"${p.bold ? ' font-weight="700"' : ''} text-anchor="${['start', 'middle', 'end'][p.anchor || 0]}"${hit ? ' pointer-events="all"' : ''}>${esc(p.s)}</text>`;
     }

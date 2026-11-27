@@ -1,7 +1,7 @@
 import type { Markup, Scale, Style, MarkupType, Pt, Link, UnitCost, ChangeOrder, RefDoc } from './types';
 import { DEFAULT_SCALE } from './geometry';
 
-type Ev = 'doc' | 'markups' | 'selection' | 'tool' | 'zoom' | 'draft';
+type Ev = 'doc' | 'markups' | 'selection' | 'tool' | 'zoom' | 'draft' | 'tabs';
 const listeners: Record<string, ((a?: any) => void)[]> = {};
 export const on = (e: Ev, fn: (a?: any) => void) => { (listeners[e] ||= []).push(fn); };
 export const emit = (e: Ev, a?: any) => { (listeners[e] || []).forEach(f => f(a)); };
@@ -19,6 +19,7 @@ export const state = {
   tool: 'select',
   symbolId: '',
   stampText: 'APPROVED',
+  stamp: null as import('./types').SavedStamp | null, // custom stamp armed for placement; null = built-in stampText
   style: { stroke: '#e11d48', fill: '', width: 2, opacity: 1, fontSize: 12 } as Style,
   symbolSize: 24,
   scales: {} as Record<number, Scale>,
@@ -124,3 +125,31 @@ export function docMeta() { const o: any = {}; for (const k of META) o[k] = (sta
 export function applyMeta(o: any) { if (!o) return; for (const k of META) if (o[k] !== undefined) (state as any)[k] = o[k]; }
 /** Call after changing any meta field so it is saved, re-rendered and synced. */
 export function metaChanged() { state.dirty = true; emit('doc'); emit('markups'); }
+
+/* ---------- document tabs ----------
+ * `state` always holds the active document. Other open documents are parked in `tabs` and swapped in on demand. */
+const DOC_KEYS = ['fileName', 'filePath', 'baseBytes', 'pdf', 'pages', 'markups', 'dirty', 'zoom', ...META] as const;
+export interface Tab { id: string; snap: Record<string, any>; undo: string[]; redo: string[]; scroll: [number, number]; diff: Record<number, string> }
+export const tabs: Tab[] = [];
+export const tabState = { active: -1 };
+export const activeTab = () => tabs[tabState.active];
+/** Park the active document's current state in its tab. */
+export function stashTab() {
+  const t = activeTab(); if (!t) return;
+  for (const k of DOC_KEYS) t.snap[k] = (state as any)[k];
+  t.undo = [...undoStack]; t.redo = [...redoStack];
+}
+export function loadTab(i: number) {
+  tabState.active = i; const t = tabs[i];
+  for (const k of DOC_KEYS) (state as any)[k] = t.snap[k];
+  undoStack.splice(0, undoStack.length, ...t.undo); redoStack.splice(0, redoStack.length, ...t.redo);
+  state.selection.clear();
+}
+/** Park the current document and start an empty one. Returns the new tab. */
+export function newTab(): Tab {
+  stashTab(); resetDoc();
+  state.pdf = null; state.baseBytes = null; state.pages = []; state.fileName = ''; state.filePath = '';
+  const t: Tab = { id: uid(), snap: {}, undo: [], redo: [], scroll: [0, 0], diff: {} };
+  tabs.push(t); tabState.active = tabs.length - 1; return t;
+}
+export function clearHistory() { undoStack.length = 0; redoStack.length = 0; }

@@ -127,11 +127,73 @@ try {
   const nAnn = outDoc.getPages().reduce((t, p) => t + (p.node.Annots()?.size() || 0), 0);
   assert.equal(nAnn, links.links_created, 'saved PDF carries real link annotations'); void PDFName;
   if (shots) { await page.click('#left [data-tab=pages]'); await page.selectOption('#l-view', 'takeoff'); await page.click('#right [data-tab=props]'); await page.evaluate(() => document.querySelector('#viewport').scrollTo(0, 0)); await page.waitForTimeout(300); await page.screenshot({ path: `${shots}/app-0.2.png` }); }
+  // ---- tabs: a second document opens beside the first instead of replacing it ----
+  const ev = f => page.evaluate(f);
+  await page.click('#right [data-tab=session]'); await page.click('[data-s=leave]'); // documents are locked while a live session is running
+  const tabsBefore = await ev(() => __bb.tabs.length), keep = await ev(() => ({ name: __bb.state.fileName, n: __bb.state.markups.length, pages: __bb.state.pages.length }));
+  const dropPdf = (selector, name) => page.evaluate(async ([sel, name]) => {
+    const bytes = await __bb.samplePdf(true), dt = new DataTransfer(); dt.items.add(new File([bytes], name, { type: 'application/pdf' }));
+    document.querySelector(sel).dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+  }, [selector, name]);
+  await dropPdf('#viewport', 'Dropped set.pdf');
+  await page.waitForFunction(k => __bb.tabs.length === k + 1 && __bb.state.fileName === 'Dropped set.pdf', tabsBefore);
+  assert.equal(await page.locator('.tab').count(), tabsBefore + 1, 'dropping on the drawing opens a new tab');
+  assert.equal(await ev(() => __bb.state.markups.length), 0, 'the new tab starts clean');
+  await page.locator('.tab').nth(tabsBefore - 1).click();
+  await page.waitForFunction(n => __bb.state.fileName === n, keep.name);
+  assert.equal(await ev(() => __bb.state.markups.length), keep.n, 'the first document and its markups are still there');
+  const snapA = await ev(() => JSON.stringify(__bb.state.markups)); await page.keyboard.press('ControlOrMeta+z'); assert.notEqual(await ev(() => JSON.stringify(__bb.state.markups)), snapA, 'undo history survives a tab switch'); await page.keyboard.press('ControlOrMeta+Shift+z'); assert.equal(await ev(() => JSON.stringify(__bb.state.markups)), snapA);
+  // ---- dropping on the Pages sidebar adds pages to the open document ----
+  await page.click('#left [data-tab=pages]');
+  await dropPdf('#p-pages', 'More sheets.pdf');
+  await page.waitForFunction(k => __bb.state.pages.length === k + 2, keep.pages);
+  assert.equal(await ev(() => __bb.tabs.length), tabsBefore + 1, 'no extra tab for a sidebar drop');
+  assert.equal(await ev(() => __bb.state.markups.length), keep.n, 'markups are kept when pages are added');
+  assert.equal(await page.locator('.pcard').count(), keep.pages + 2);
+  // ---- reorder, rotate, delete, extract, combine ----
+  const tag = await run('add_markups', { markups: [{ type: 'text', page: 1, points: [[300, 300]], text: 'ON SHEET ONE', subject: 'Tracker' }] });
+  const where = () => ev(() => { const m = __bb.state.markups.find(m => m.subject === 'Tracker'); return { page: m.page, x: Math.round(m.pts[0][0]), y: Math.round(m.pts[0][1]) }; });
+  await ev(() => __bb.movePage(0, 2)); assert.equal((await where()).page, 2, 'a markup follows its page when the page moves');
+  const titleBefore = (await run('find_text', { query: 'A-101', page: 3 })).hits.find(h => h.h > 30);
+  await ev(() => __bb.rotatePage(2, 90));
+  const pgSize = await ev(() => [Math.round(__bb.state.pages[2].w), Math.round(__bb.state.pages[2].h)]); assert.deepEqual(pgSize, [1296, 1728], 'rotated page is now portrait');
+  assert.deepEqual(await where(), { page: 2, x: 1296 - 300, y: 300 }, 'markup stays on the same spot of the rotated drawing');
+  void titleBefore;
+  await ev(() => __bb.rotatePage(2, 270)); assert.deepEqual(await where(), { page: 2, x: 300, y: 300 }, 'rotating back restores it');
+  await ev(() => __bb.movePage(2, 0));
+  const totalPg = await ev(() => __bb.state.pages.length);
+  await ev(() => __bb.deletePages([__bb.state.pages.length - 1])); assert.equal(await ev(() => __bb.state.pages.length), totalPg - 1);
+  await page.locator('.pcard').first().hover(); await page.locator('.pcard').first().locator('[data-pa=ext]').click();
+  await page.waitForFunction(k => __bb.tabs.length === k + 2 && __bb.state.pages.length === 1, tabsBefore);
+  assert.ok(await ev(() => __bb.state.markups.some(m => m.subject === 'Tracker')), 'extracted page brings its markups');
+  const sumPages = await ev(() => { let n = __bb.state.pages.length; __bb.tabs.forEach((t, i) => { if (i !== __bb.tabState.active) n += t.snap.pages.length; }); return n; });
+  await page.click('[data-tab-combine]'); await page.waitForFunction(() => __bb.state.fileName === 'Combined set.pdf');
+  assert.equal(await ev(() => __bb.state.pages.length), sumPages, 'combined document has every page of every tab');
+  console.log('tabs open:', await page.locator('.tab').count(), '| combined pages:', sumPages);
+  page.once('dialog', d => d.accept()); await page.locator('.tab.on [data-tab-x]').click(); await page.waitForFunction(k => __bb.tabs.length === k + 2, tabsBefore);
+  page.once('dialog', d => d.accept()); await page.locator('.tab.on [data-tab-x]').click(); await page.waitForFunction(k => __bb.tabs.length === k + 1, tabsBefore);
+  await page.locator('.tab').nth(tabsBefore - 1).click(); await page.waitForFunction(n => __bb.state.fileName === n, keep.name);
+  // ---- custom stamps are saved in the app, not the document ----
+  await page.click('#left [data-tab=tools]'); await page.click('[data-stamp=new]');
+  await page.fill('.modal textarea', 'ACME BUILDERS\nREVIEWED'); await page.selectOption('.modal select >> nth=0', 'My name and date'); await page.selectOption('.modal select >> nth=1', 'Blue');
+  await page.click('.modal .primary'); await page.waitForFunction(() => __bb.loadStamps().length === 1);
+  const pbx = await page.locator('.page').first().boundingBox(); await page.mouse.click(pbx.x + pbx.width * 0.5, pbx.y + pbx.height * 0.75);
+  const placed = await ev(() => { const m = __bb.state.markups[__bb.state.markups.length - 1]; return { type: m.type, text: m.text, sub: m.sub, color: m.style.stroke }; });
+  assert.equal(placed.text, 'ACME BUILDERS\nREVIEWED'); assert.equal(placed.color, '#2563eb'); assert.match(placed.sub, /^Me · /);
+  await ev(async () => { const c = document.createElement('canvas'); c.width = 240; c.height = 100; const x = c.getContext('2d'); x.fillStyle = '#b91c1c'; x.beginPath(); x.ellipse(120, 50, 110, 44, 0, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = 'bold 30px sans-serif'; x.fillText('SEAL', 80, 60);
+    __bb.saveStamp({ id: 'seal', kind: 'image', name: 'Company seal', image: c.toDataURL('image/png'), aspect: 100 / 240 }); });
+  await page.click('#left [data-tab=symbols]'); await page.click('#left [data-tab=tools]'); await ev(() => __bb.setTool('select'));
+  await page.selectOption('#stamp-sel', 'custom:seal'); await page.mouse.click(pbx.x + pbx.width * 0.3, pbx.y + pbx.height * 0.75);
+  assert.ok(await ev(() => __bb.state.markups[__bb.state.markups.length - 1].image?.startsWith('data:image/png')), 'image stamp placed');
+  fs.writeFileSync('/tmp/bb-stamps.pdf', Buffer.from(await ev(async () => Array.from(await __bb.buildPdf(false)))));
+  if (shots) { await ev(() => __bb.setTool('select')); await page.click('#left [data-tab=pages]'); await page.waitForTimeout(700); await page.screenshot({ path: `${shots}/tabs.png` }); }
   // autosave → reload → resume
   const nNow = await page.evaluate(() => __bb.state.markups.length);
   await page.waitForTimeout(1800); await page.evaluate(() => { __bb.state.dirty = false; }); await page.reload();
-  await page.waitForSelector('#b-recover:not([hidden])'); await page.click('#b-recover'); await page.waitForSelector('.page canvas[data-s]');
+  await page.waitForSelector('#b-recover:not([hidden])'); await page.click('#b-recover'); await page.waitForFunction(n => __bb.state.fileName === n && __bb.tabs.length >= 2, keep.name); await page.waitForSelector('.page canvas[data-s]');
+  assert.equal(await page.evaluate(() => __bb.state.fileName), keep.name); assert.ok(await page.evaluate(() => __bb.tabs.length) >= 2, 'every open document is restored');
   assert.equal(await page.evaluate(() => __bb.state.markups.length), nNow, 'autosave restores markups after a reload');
+  assert.equal(await page.evaluate(() => __bb.loadStamps().length), 2, 'custom stamps are still in the app after a restart');
   assert.equal(await page.evaluate(() => __bb.state.changeOrders.length), 1, 'and the change-order log');
   // field mode on a tablet-sized touch screen
   const tablet = await browser.newContext({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true, deviceScaleFactor: shots ? 2 : 1 });

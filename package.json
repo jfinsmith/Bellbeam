@@ -1,7 +1,7 @@
 {
   "name": "bellbeam",
   "productName": "Bellbeam",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "PDF markup, takeoff and collaboration for general contractors on macOS, with Claude built in.",
   "private": true,
   "main": "electron/main.cjs",
