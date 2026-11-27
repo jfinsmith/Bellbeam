@@ -1,0 +1,42 @@
+export type Pt = [number, number];
+
+export type MarkupType =
+  | 'pen' | 'highlight' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'polygon' | 'polyline' | 'cloud'
+  | 'text' | 'callout' | 'note' | 'stamp' | 'symbol' | 'count'
+  | 'm-length' | 'm-polylength' | 'm-area' | 'm-volume' | 'm-angle';
+
+export interface Style {
+  stroke: string;
+  fill: string; // '' = none
+  width: number;
+  opacity: number;
+  fontSize: number;
+}
+
+export interface Markup {
+  id: string;
+  page: number; // 0-based
+  type: MarkupType;
+  pts: Pt[]; // PDF points, origin top-left of the page as displayed
+  style: Style;
+  text?: string;
+  subject: string;
+  author: string;
+  created: string;
+  modified: string;
+  status: string;
+  symbolId?: string;
+  size?: number; // symbol / stamp size in points
+  rotation?: number; // degrees
+  depth?: number; // volume depth in scale units
+}
+
+export interface Scale { ppu: number; unit: Unit; label: string }
+export type Unit = 'ft' | 'in' | 'yd' | 'm' | 'cm' | 'mm';
+
+/** Renderer-neutral drawing primitive, consumed by both the SVG overlay and the PDF flattener. */
+export type Prim =
+  | { k: 'p'; d: string; stroke?: string; fill?: string; w?: number; o?: number; fo?: number; dash?: number[] }
+  | { k: 't'; x: number; y: number; s: string; size: number; color: string; anchor?: 0 | 1 | 2; bold?: boolean };
+
+export const STATUSES = ['', 'Open', 'In Progress', 'Ready for Review', 'Accepted', 'Rejected', 'Completed'];

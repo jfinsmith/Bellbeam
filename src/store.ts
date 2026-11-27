@@ -1,0 +1,111 @@
+import type { Markup, Scale, Style, MarkupType, Pt } from './types';
+import { DEFAULT_SCALE } from './geometry';
+
+type Ev = 'doc' | 'markups' | 'selection' | 'tool' | 'zoom' | 'draft';
+const listeners: Record<string, ((a?: any) => void)[]> = {};
+export const on = (e: Ev, fn: (a?: any) => void) => { (listeners[e] ||= []).push(fn); };
+export const emit = (e: Ev, a?: any) => { (listeners[e] || []).forEach(f => f(a)); };
+
+export interface PageInfo { w: number; h: number; viewport: any }
+
+export const state = {
+  fileName: '',
+  filePath: '' as string,
+  baseBytes: null as Uint8Array | null,
+  pdf: null as any,
+  pages: [] as PageInfo[],
+  markups: [] as Markup[],
+  selection: new Set<string>(),
+  tool: 'select',
+  symbolId: '',
+  stampText: 'APPROVED',
+  style: { stroke: '#e11d48', fill: '', width: 2, opacity: 1, fontSize: 12 } as Style,
+  symbolSize: 24,
+  scales: {} as Record<number, Scale>,
+  docScale: null as Scale | null,
+  zoom: 1,
+  author: localStorage.getItem('bb.author') || 'Me',
+  dirty: false,
+};
+
+export const scaleFor = (page: number): Scale => state.scales[page] || state.docScale || DEFAULT_SCALE;
+export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+export const byId = (id: string) => state.markups.find(m => m.id === id);
+
+const DEFAULT_SUBJECT: Record<MarkupType, string> = {
+  pen: 'Pen', highlight: 'Highlight', line: 'Line', arrow: 'Arrow', rect: 'Rectangle', ellipse: 'Ellipse', polygon: 'Polygon', polyline: 'Polyline',
+  cloud: 'Cloud', text: 'Text', callout: 'Callout', note: 'Note', stamp: 'Stamp', symbol: 'Symbol', count: 'Count',
+  'm-length': 'Length', 'm-polylength': 'Polylength', 'm-area': 'Area', 'm-volume': 'Volume', 'm-angle': 'Angle',
+};
+
+export function makeMarkup(type: MarkupType, page: number, pts: Pt[], extra: Partial<Markup> = {}): Markup {
+  const now = new Date().toISOString();
+  const style = { ...state.style, ...(extra.style || {}) };
+  if (type === 'highlight' && !extra.style) Object.assign(style, { stroke: '#facc15', width: 12, opacity: 0.4 });
+  if ((type === 'm-area' || type === 'm-volume') && !style.fill) style.fill = style.stroke;
+  return { id: uid(), page, type, pts, subject: DEFAULT_SUBJECT[type], author: state.author, created: now, modified: now, status: '', ...extra, style };
+}
+
+/* ---------- undo / redo + change broadcast ---------- */
+const undoStack: string[] = [], redoStack: string[] = [];
+let changeHook: ((puts: Markup[], dels: string[]) => void) | null = null;
+export const onLocalChange = (fn: typeof changeHook) => { changeHook = fn; };
+
+function diffAndNotify(before: string) {
+  if (!changeHook) return;
+  const old = new Map<string, string>((JSON.parse(before) as Markup[]).map(m => [m.id, JSON.stringify(m)]));
+  const puts: Markup[] = [], seen = new Set<string>();
+  for (const m of state.markups) { seen.add(m.id); if (old.get(m.id) !== JSON.stringify(m)) puts.push(m); }
+  const dels = [...old.keys()].filter(id => !seen.has(id));
+  if (puts.length || dels.length) changeHook(puts, dels);
+}
+
+/** All local edits go through here: snapshots for undo, marks dirty, re-renders, and syncs to collaborators. */
+export function mutate(fn: () => void) {
+  const before = JSON.stringify(state.markups);
+  fn();
+  const after = JSON.stringify(state.markups);
+  if (before === after) return;
+  undoStack.push(before); if (undoStack.length > 200) undoStack.shift();
+  redoStack.length = 0;
+  state.dirty = true;
+  diffAndNotify(before);
+  emit('markups');
+}
+function restore(from: string[], to: string[]) {
+  const snap = from.pop(); if (!snap) return;
+  const before = JSON.stringify(state.markups);
+  to.push(before);
+  state.markups = JSON.parse(snap);
+  state.selection = new Set([...state.selection].filter(id => byId(id)));
+  diffAndNotify(before);
+  emit('markups'); emit('selection');
+}
+export const undo = () => restore(undoStack, redoStack);
+export const redo = () => restore(redoStack, undoStack);
+
+/** Remote edits skip undo and are not re-broadcast. */
+export function applyRemote(puts: Markup[], dels: string[]) {
+  for (const m of puts) { const i = state.markups.findIndex(x => x.id === m.id); if (i >= 0) state.markups[i] = m; else state.markups.push(m); }
+  if (dels.length) { state.markups = state.markups.filter(m => !dels.includes(m.id)); dels.forEach(d => state.selection.delete(d)); }
+  emit('markups');
+}
+
+export function addMarkups(ms: Markup[]) { mutate(() => { state.markups.push(...ms); }); }
+export function updateMarkups(ids: string[], patch: (m: Markup) => void) {
+  mutate(() => { for (const m of state.markups) if (ids.includes(m.id)) { patch(m); m.modified = new Date().toISOString(); } });
+}
+export function deleteMarkups(ids: string[]) {
+  mutate(() => { state.markups = state.markups.filter(m => !ids.includes(m.id)); });
+  ids.forEach(i => state.selection.delete(i)); emit('selection');
+}
+export function select(ids: string[], additive = false) {
+  if (!additive) state.selection.clear();
+  ids.forEach(i => state.selection.has(i) && additive ? state.selection.delete(i) : state.selection.add(i));
+  emit('selection');
+}
+export function setTool(t: string) { state.tool = t; emit('tool'); }
+export function resetDoc() {
+  state.markups = []; state.selection.clear(); state.scales = {}; state.docScale = null; state.dirty = false;
+  undoStack.length = 0; redoStack.length = 0;
+}

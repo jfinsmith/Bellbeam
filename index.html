@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://api.anthropic.com ws: wss: http: https: blob: data:; worker-src 'self' blob:"/>
+<title>Bellbeam</title>
+<link rel="icon" href="./logo.svg"/>
+</head>
+<body>
+<header id="top">
+  <div class="brand"><img src="./logo.svg" alt=""/><b>Bellbeam</b></div>
+  <div class="grp">
+    <button id="b-open" title="Open PDF (⌘O)">Open</button>
+    <button id="b-save" title="Save with editable markups (⌘S)">Save</button>
+    <select id="b-export" title="Export"><option value="">Export…</option><option value="flat">Flattened PDF</option><option value="csv">Markups CSV</option></select>
+  </div>
+  <div class="grp"><button id="b-undo" title="Undo (⌘Z)">↶</button><button id="b-redo" title="Redo (⇧⌘Z)">↷</button></div>
+  <div class="grp"><button id="b-zout">−</button><span id="zoom">100%</span><button id="b-zin">+</button><button id="b-fitw" title="Fit width">↔</button><button id="b-fitp" title="Fit page (⌘0)">⤢</button></div>
+  <div class="grp"><input id="pg" type="number" min="1" value="1"/><span id="pgn">/ 0</span></div>
+  <div class="grp"><label>Scale</label><select id="scale"></select><button id="b-cal" title="Calibrate from a known dimension">Calibrate</button></div>
+  <span class="fill"></span>
+  <span id="fname"></span>
+</header>
+<div id="body">
+  <aside id="left">
+    <nav class="tabs" data-for="left"><button data-tab="tools" class="on">Tools</button><button data-tab="symbols">Symbols</button><button data-tab="pages">Pages</button></nav>
+    <section data-pane="tools" id="p-tools"></section>
+    <section data-pane="symbols" id="p-symbols" hidden>
+      <input id="sym-q" type="search" placeholder="Search symbols… (e.g. gfci, valve, exit)"/>
+      <select id="sym-cat"></select>
+      <div id="sym-count" class="muted"></div>
+      <div id="sym-grid"></div>
+    </section>
+    <section data-pane="pages" id="p-pages" hidden></section>
+  </aside>
+  <main>
+    <div id="viewport"><div id="pages"></div>
+      <div id="empty"><img src="./logo.svg" alt=""/><h1>Bellbeam</h1><p>Open a drawing set or drop a PDF here.</p><button id="b-open2" class="primary">Open PDF</button><button id="b-sample" class="ghost">Try the sample sheet</button></div>
+    </div>
+    <footer id="list">
+      <div class="lhead"><b>Markups</b><span id="l-count" class="muted"></span><input id="l-q" type="search" placeholder="Filter…"/><select id="l-view"><option value="list">List</option><option value="takeoff">Takeoff totals</option></select><span class="fill"></span><button id="l-toggle" title="Collapse">▾</button></div>
+      <div id="l-body"></div>
+    </footer>
+  </main>
+  <aside id="right">
+    <nav class="tabs" data-for="right"><button data-tab="props" class="on">Properties</button><button data-tab="claude">Claude</button><button data-tab="session">Session</button></nav>
+    <section data-pane="props" id="p-props"></section>
+    <section data-pane="claude" id="p-claude" hidden>
+      <div id="chat"></div>
+      <div id="chips"></div>
+      <form id="chat-form"><textarea id="chat-in" rows="2" placeholder="Ask Claude to review, mark up, count or summarise…"></textarea>
+        <div class="row"><button type="button" id="b-key" class="ghost" title="Anthropic API key">Key</button><button type="button" id="b-newchat" class="ghost">New chat</button><span class="fill"></span><button class="primary" id="b-send">Send</button></div></form>
+    </section>
+    <section data-pane="session" id="p-session" hidden></section>
+  </aside>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
