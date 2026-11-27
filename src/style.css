@@ -10,16 +10,16 @@ button.ghost{background:transparent}input,textarea{user-select:text;-webkit-user
 .grp{display:flex;align-items:center;gap:4px;padding-right:10px;border-right:1px solid var(--line)}.grp label{color:var(--muted)}
 #zoom{min-width:44px;text-align:center}#pg{width:52px}#scale{max-width:150px}#fname{color:var(--muted);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #body{display:flex;height:calc(100% - 46px)}
-aside{width:262px;flex:none;background:var(--panel);display:flex;flex-direction:column;min-height:0}#left{border-right:1px solid var(--line)}#right{width:320px;border-left:1px solid var(--line)}
+aside{width:var(--lw,262px);flex:none;background:var(--panel);display:flex;flex-direction:column;min-height:0}#left{border-right:1px solid var(--line)}#right{width:var(--rw,320px);border-left:1px solid var(--line)}
 .tabs{display:flex;border-bottom:1px solid var(--line)}.tabs button{flex:1;border:0;border-radius:0;background:transparent;padding:9px 0;color:var(--muted);border-bottom:2px solid transparent}
 .tabs button.on{color:var(--text);border-bottom-color:var(--accent)}
 aside section{flex:1;overflow:auto;padding:10px;min-height:0}aside section[hidden]{display:none!important}
 h4{margin:10px 0 6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}h4:first-child{margin-top:0}
-.tgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(54px,1fr));gap:5px}
 .tool{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;font-size:10.5px;background:var(--panel2);border:1px solid transparent;border-radius:7px;color:var(--text)}
 .tool svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .tool.on{border-color:var(--accent);background:#2a2412;color:var(--accent)}
-#p-symbols{display:flex;flex-direction:column;gap:6px}#sym-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;overflow:auto;align-content:start;flex:1}
+#p-symbols{display:flex;flex-direction:column;gap:6px}#sym-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:5px;overflow:auto;align-content:start;flex:1}
 .sym{display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 2px;background:#f4f6fa;color:#101828;border:2px solid transparent;border-radius:7px;font-size:9.5px;line-height:1.15;text-align:center;min-height:66px;overflow:hidden}
 .sym.on{border-color:var(--accent)}.sym span{max-height:2.3em;overflow:hidden}.symcat{grid-column:1/-1;margin:6px 0 0;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
 .pgbtn{display:flex;justify-content:space-between;width:100%;margin-bottom:4px;text-align:left}.pgbtn small{color:var(--muted)}
@@ -33,7 +33,7 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}
 .page svg [data-id]{cursor:move}#viewport:not([data-tool="select"]) svg [data-id]{cursor:inherit}
 #empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:var(--bg)}#empty img{width:96px}#empty h1{margin:4px 0 0}#empty p{color:var(--muted);margin:0 0 8px}
 .has-doc #empty{display:none}.dropping #viewport{outline:3px dashed var(--accent);outline-offset:-8px}
-#list{height:210px;flex:none;background:var(--panel);border-top:1px solid var(--line);display:flex;flex-direction:column}#list.min{height:34px}#list.min #l-body{display:none}
+#list{height:var(--lh,210px);flex:none;background:var(--panel);border-top:1px solid var(--line);display:flex;flex-direction:column}#list.min{height:34px}#list.min #l-body{display:none}
 .lhead{display:flex;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--line)}#l-q{width:170px}
 #l-body{overflow:auto;flex:1}table{border-collapse:collapse;width:100%;font-size:12px}th{position:sticky;top:0;background:var(--panel2);text-align:left;font-weight:600;color:var(--muted);cursor:pointer}
 th,td{padding:4px 8px;border-bottom:1px solid var(--line);white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}tr.sel td{background:#1d2f57}tbody tr:hover td{background:#17233f}
@@ -72,3 +72,18 @@ body.field button,body.field select,body.field input{min-height:34px}
 #update h3{margin:0;font-size:14px;display:flex;align-items:center;gap:8px}#update h3 img{width:22px}#update .notes{max-height:150px;overflow:auto;white-space:pre-wrap;font-size:12px;color:var(--muted);background:var(--panel2);border-radius:7px;padding:8px;user-select:text;-webkit-user-select:text}
 #update .bar{height:6px;background:var(--panel2);border-radius:3px;overflow:hidden}#update .bar i{display:block;height:100%;background:var(--accent);transition:width .15s}
 #update .row{justify-content:flex-end}
+
+/* ---- resizable / collapsible panels ---- */
+.split{flex:none;width:7px;cursor:col-resize;background:var(--panel);position:relative;z-index:5;touch-action:none}.split:hover,.split.drag{background:var(--blue)}
+.split button{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:16px;height:44px;padding:0;border-radius:8px;font-size:10px;line-height:1;background:var(--panel2);cursor:pointer}
+.split[data-split=left] button::before{content:"‹"}.split[data-split=right] button::before{content:"›"}
+body.left-off .split[data-split=left] button::before{content:"›"}body.right-off .split[data-split=right] button::before{content:"‹"}
+body.left-off #left,body.right-off #right{display:none}
+.hsplit{flex:none;height:6px;cursor:row-resize;background:var(--panel);touch-action:none}.hsplit:hover,.hsplit.drag{background:var(--blue)}
+body.resizing{cursor:col-resize}body.resizing *{pointer-events:none}body.resizing .split,body.resizing .hsplit{pointer-events:auto}
+aside{container-type:inline-size}
+.sym svg{width:clamp(30px,58%,72px);height:auto;aspect-ratio:1}.tool svg{width:clamp(20px,34%,30px);height:auto;aspect-ratio:1}
+@container (min-width:330px){.tool{font-size:11.5px;padding:8px 2px}.sym{font-size:10.5px;min-height:78px}.f{grid-template-columns:110px 1fr}}
+@container (max-width:215px){.f{grid-template-columns:1fr}.tabs button{font-size:12px}}
+#chips{max-height:30vh;overflow:auto}
+body.field .split,body.field .hsplit{display:none}

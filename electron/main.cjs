@@ -33,7 +33,7 @@ function buildMenu() {
     { label: 'File', submenu: [m('Open…', 'open', 'CmdOrCtrl+O'), { type: 'separator' }, m('Save', 'save', 'CmdOrCtrl+S'), m('Save As…', 'saveAs', 'Shift+CmdOrCtrl+S'),
       { type: 'separator' }, m('Export Flattened PDF…', 'exportFlat', 'CmdOrCtrl+E'), m('Export Markups CSV…', 'exportCsv') ] },
     { label: 'Edit', submenu: [m('Undo', 'undo'), m('Redo', 'redo'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-    { label: 'View', submenu: [m('Zoom In', 'zoomIn'), m('Zoom Out', 'zoomOut'), m('Fit Page', 'fitPage'), m('Fit Width', 'fitWidth'), { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
+    { label: 'View', submenu: [m('Zoom In', 'zoomIn'), m('Zoom Out', 'zoomOut'), m('Fit Page', 'fitPage'), m('Fit Width', 'fitWidth'), { type: 'separator' }, m('Toggle Left Sidebar', 'toggleLeft', 'CmdOrCtrl+['), m('Toggle Right Sidebar', 'toggleRight', 'CmdOrCtrl+]'), { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
     { role: 'windowMenu' },
     ...(process.platform === 'darwin' ? [] : [{ label: 'Help', submenu: [{ label: 'Check for Updates…', click: () => updater.check(true) }] }]),
   ]));

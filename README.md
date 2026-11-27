@@ -47,6 +47,7 @@ Pushes that do not change the version build the app but do not publish a release
 
 **Viewing**
 - Multi-page PDF sets with zoom to cursor (⌘-scroll or pinch), fit width / fit page, pan, drag-and-drop open
+- Resizable, collapsible sidebars and markups list (drag the edges; ⌘[ and ⌘] toggle); contents reflow to fit
 - Sheet index read from title blocks, with automatic hyperlinks between sheets that are saved as real PDF links
 
 **Markup**

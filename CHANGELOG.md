@@ -2,6 +2,12 @@
 
 The section for the version in `package.json` becomes the release notes users see in the update popup.
 
+## 0.3.1
+- Sidebars can be resized by dragging their edge; tools, symbols and forms reflow to fit the new width.
+- Sidebars collapse with a click on the edge handle, by dragging them shut, or with ⌘[ and ⌘].
+- The markups list can be dragged taller or shorter.
+- Panel sizes are remembered between launches.
+
 ## 0.3.0
 - Bellbeam now checks for updates on launch and every few hours, and from the app menu: Bellbeam → Check for Updates…
 - Updates download and install inside the app, then Bellbeam reopens on the new version.

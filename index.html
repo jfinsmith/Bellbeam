@@ -39,15 +39,18 @@
     </section>
     <section data-pane="pages" id="p-pages" hidden></section>
   </aside>
+  <div class="split" data-split="left" title="Drag to resize · double-click to collapse"><button aria-label="Collapse or expand the left sidebar"></button></div>
   <main>
     <div id="viewport"><div id="pages"></div>
       <div id="empty"><img src="./logo.svg" alt=""/><h1>Bellbeam</h1><p>Open a drawing set or drop a PDF here.</p><button id="b-open2" class="primary">Open PDF</button><button id="b-sample" class="ghost">Try the sample set</button><button id="b-recover" class="ghost" hidden></button></div>
     </div>
+    <div class="hsplit" title="Drag to resize the markups list"></div>
     <footer id="list">
       <div class="lhead"><b>Markups</b><span id="l-count" class="muted"></span><input id="l-q" type="search" placeholder="Filter…"/><select id="l-view"><option value="list">List</option><option value="takeoff">Takeoff &amp; estimate</option><option value="budget">Budget &amp; change orders</option></select><span class="fill"></span><button id="l-toggle" title="Collapse">▾</button></div>
       <div id="l-body"></div>
     </footer>
   </main>
+  <div class="split" data-split="right" title="Drag to resize · double-click to collapse"><button aria-label="Collapse or expand the right sidebar"></button></div>
   <aside id="right">
     <nav class="tabs" data-for="right"><button data-tab="props" class="on">Properties</button><button data-tab="claude">Claude</button><button data-tab="session">Session</button></nav>
     <section data-pane="props" id="p-props"></section>

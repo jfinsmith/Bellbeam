@@ -84,6 +84,21 @@ try {
   assert.equal(await page.evaluate(() => __bb.state.docScale?.label), `1/4" = 1'-0"`, 'a joiner does not reset the session scale');
   assert.equal(await p2.evaluate(() => __bb.state.docScale?.label), `1/4" = 1'-0"`, 'joiner receives the scale');
   console.log('session sync: ok');
+  // ---- resizable / collapsible sidebars ----
+  await page.click('#left [data-tab=tools]');
+  const cols = () => page.evaluate(() => getComputedStyle(document.querySelector('.tgrid')).gridTemplateColumns.split(' ').length);
+  const lw = () => page.evaluate(() => Math.round(document.querySelector('#left').getBoundingClientRect().width));
+  const c0 = await cols(), w0 = await lw(), sp = await page.locator('.split[data-split=left]').boundingBox();
+  await page.mouse.move(sp.x + 3, sp.y + 40); await page.mouse.down(); await page.mouse.move(430, sp.y + 40, { steps: 6 }); await page.mouse.up();
+  console.log(`sidebar ${w0}px/${c0} cols -> ${await lw()}px/${await cols()} cols`);
+  assert.ok(await lw() > w0 + 100 && await cols() > c0, 'dragging widens the sidebar and the tool grid gains columns');
+  await page.mouse.move(430, sp.y + 40); await page.mouse.down(); await page.mouse.move(40, sp.y + 40, { steps: 6 }); await page.mouse.up();
+  assert.ok(await page.evaluate(() => document.body.classList.contains('left-off')), 'dragging shut collapses it');
+  await page.click('.split[data-split=left] button'); assert.equal(await lw(), 170, 'clicking the handle reopens it');
+  await page.keyboard.press('ControlOrMeta+]'); assert.ok(await page.evaluate(() => document.querySelector('#right').offsetWidth === 0), 'shortcut collapses the right sidebar');
+  await page.keyboard.press('ControlOrMeta+]');
+  if (shots) { await page.mouse.move(175, sp.y + 40); await page.mouse.down(); await page.mouse.move(380, sp.y + 40, { steps: 4 }); await page.mouse.up(); await page.click('#left [data-tab=symbols]'); await page.screenshot({ path: `${shots}/wide-sidebar.png` }); }
+  await page.evaluate(() => { localStorage.removeItem('bb.w.left'); document.documentElement.style.removeProperty('--lw'); });
   // ---- 0.2 features ----
   const run = (n, i) => page.evaluate(([n, i]) => __bb.runTool(n, i), [n, i]).then(r => typeof r === 'string' && /^[\[{]/.test(r) ? JSON.parse(r) : r);
   assert.equal((await run('list_references', {})).length, 2, 'sample loads two reference documents');

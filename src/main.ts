@@ -401,6 +401,43 @@ if (!isDesktop && 'serviceWorker' in navigator && window.isSecureContext && !loc
 });
 void clearAutosave;
 
+/* ---------- resizable / collapsible panels ---------- */
+const LIM = { left: [170, 560], right: [220, 640] } as const;
+function setPanel(side: 'left' | 'right', w: number | null, off?: boolean) {
+  const root = document.documentElement, key = side === 'left' ? '--lw' : '--rw';
+  if (w != null) { const [mn, mx] = LIM[side]; w = Math.round(Math.max(mn, Math.min(mx, Math.min(w, innerWidth * 0.45)))); root.style.setProperty(key, w + 'px'); localStorage.setItem('bb.w.' + side, String(w)); }
+  if (off != null) { document.body.classList.toggle(side + '-off', off); localStorage.setItem('bb.off.' + side, off ? '1' : ''); }
+}
+const togglePanel = (side: 'left' | 'right') => setPanel(side, null, !document.body.classList.contains(side + '-off'));
+document.querySelectorAll<HTMLElement>('.split').forEach(sp => {
+  const side = sp.dataset.split as 'left' | 'right'; let moved = false;
+  sp.addEventListener('pointerdown', e => {
+    e.preventDefault(); sp.setPointerCapture(e.pointerId); sp.classList.add('drag'); document.body.classList.add('resizing'); moved = false;
+    const x0 = e.clientX;
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientX - x0) < 3) return; moved = true;
+      const w = side === 'left' ? ev.clientX : innerWidth - ev.clientX;
+      // dragging well past the minimum collapses the panel; dragging back out reopens it
+      if (w < LIM[side][0] - 70) setPanel(side, null, true); else setPanel(side, w, false);
+    };
+    const up = () => { sp.removeEventListener('pointermove', move); sp.classList.remove('drag'); document.body.classList.remove('resizing'); if (!moved) togglePanel(side); };
+    sp.addEventListener('pointermove', move); sp.addEventListener('pointerup', up, { once: true }); sp.addEventListener('pointercancel', up, { once: true });
+  });
+  if (localStorage.getItem('bb.w.' + side)) setPanel(side, +localStorage.getItem('bb.w.' + side)!);
+  if (localStorage.getItem('bb.off.' + side)) setPanel(side, null, true);
+});
+{
+  const hs = $('.hsplit'), setH = (h: number) => { h = Math.round(Math.max(90, Math.min(innerHeight * 0.7, h))); document.documentElement.style.setProperty('--lh', h + 'px'); localStorage.setItem('bb.h.list', String(h)); };
+  hs.addEventListener('pointerdown', e => {
+    e.preventDefault(); hs.setPointerCapture(e.pointerId); hs.classList.add('drag'); $('#list').classList.remove('min');
+    const move = (ev: PointerEvent) => setH(innerHeight - ev.clientY - 3);
+    hs.addEventListener('pointermove', move); hs.addEventListener('pointerup', () => { hs.removeEventListener('pointermove', move); hs.classList.remove('drag'); }, { once: true });
+  });
+  if (localStorage.getItem('bb.h.list')) setH(+localStorage.getItem('bb.h.list')!);
+}
+window.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && (e.key === '[' || e.key === ']')) { e.preventDefault(); togglePanel(e.key === '[' ? 'left' : 'right'); } });
+Object.assign(menu, { toggleLeft: () => togglePanel('left'), toggleRight: () => togglePanel('right') });
+
 initUpdates(autosave);
 
 /* ---------- boot ---------- */
