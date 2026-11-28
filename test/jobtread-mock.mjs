@@ -1,4 +1,6 @@
-// A stand-in for JobTread's Pave API for tests. Every query is checked against the schema JobTread publishes
+// A stand-in for JobTread's Pave API for tests. Responses follow the real API's layout: a mutation's result is nested
+// under the mutation's own name (createFile.createdFile), as in JobTread's docs and its own web app.
+// Every query is checked against the schema JobTread publishes
 // (test/fixtures/jobtread-schema.json), so a request the real API would reject for its shape fails here too.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -97,15 +99,15 @@ export async function startMock({ key = 'test-key', pdf = Buffer.from('%PDF-1.4\
           } else if (k === 'job') {
             const j = jobs.find(x => x.id === $.id); if (!j) { out[k] = null; continue; }
             out[k] = { id: j.id, name: j.name, number: j.number, folders: ['Plans', 'Photos'], files: conn([{ id: 'file00000001', name: 'A-101 Floor Plan.pdf', type: 'application/pdf', size: pdf.length, folder: 'Plans', createdAt: '2026-11-20T15:00:00Z', url: `${base}/file/file00000001` }, ...log.files.filter(f => f.jobId === j.id)], sel.files || {}) };
-          } else if (k === 'createUploadRequest') { if ($.organizationId !== ORG) throw new Error('Insufficient permission to create an upload request'); const id = 'up' + (++n); out.createdUploadRequest = pick({ id, url: `${base}/upload/${id}`, method: 'PUT', headers: { 'content-type': $.type || 'application/pdf' } }, q.createUploadRequest.createdUploadRequest || {}); }
+          } else if (k === 'createUploadRequest') { if ($.organizationId !== ORG) throw new Error('Insufficient permission to create an upload request'); const id = 'up' + (++n); out[k] = { createdUploadRequest: pick({ id, url: `${base}/upload/${id}`, method: 'PUT', headers: { 'content-type': $.type || 'application/pdf' } }, q.createUploadRequest.createdUploadRequest || {}) }; }
           else if (k === 'createFile') {
             if (!log.uploads[$.uploadRequestId]) throw new Error('A valid upload request ID is required to create a new file from an upload request');
             if (!jobs.some(j => j.id === $.targetId)) throw new Error('The file target provided does not exist');
             const f = { id: 'file' + (++n), jobId: $.targetId, name: $.name, folder: $.folder || null, type: 'application/pdf', size: log.uploads[$.uploadRequestId].length, createdAt: new Date().toISOString(), description: $.description, bytes: log.uploads[$.uploadRequestId] };
-            f.url = `${base}/file/${f.id}`; log.files.push(f); out.createdFile = pick(f, sel.createdFile || {});
-          } else if (k === 'deleteFile') { const i = log.files.findIndex(f => f.id === $.id); if (i < 0) throw new Error("You don't have permission to delete this file"); log.deleted.push(log.files.splice(i, 1)[0]); }
-          else if (k === 'createCostGroup') { if (!jobs.some(j => j.id === $.jobId)) throw new Error("You don't have permission to create a cost group"); const g = { id: 'grp' + (++n), ...$ }; log.groups.push(g); out.createdCostGroup = pick(g, sel.createdCostGroup || {}); }
-          else if (k === 'createTask') { if (!jobs.some(j => j.id === $.targetId)) throw new Error('The task target provided does not exist'); const t = { id: 'task' + (++n), ...$ }; log.tasks.push(t); out.createdTask = pick(t, sel.createdTask || {}); }
+            f.url = `${base}/file/${f.id}`; log.files.push(f); out[k] = { createdFile: pick(f, sel.createdFile || {}) };
+          } else if (k === 'deleteFile') { const i = log.files.findIndex(f => f.id === $.id); if (i < 0) throw new Error("You don't have permission to delete this file"); log.deleted.push(log.files.splice(i, 1)[0]); out[k] = {}; }
+          else if (k === 'createCostGroup') { if (!jobs.some(j => j.id === $.jobId)) throw new Error("You don't have permission to create a cost group"); const g = { id: 'grp' + (++n), ...$ }; log.groups.push(g); out[k] = { createdCostGroup: pick(g, sel.createdCostGroup || {}) }; }
+          else if (k === 'createTask') { if (!jobs.some(j => j.id === $.targetId)) throw new Error('The task target provided does not exist'); const t = { id: 'task' + (++n), ...$ }; log.tasks.push(t); out[k] = { createdTask: pick(t, sel.createdTask || {}) }; }
         }
       } catch (e) { return end(400, e.message); }
       end(200, JSON.stringify(out), 'application/json');

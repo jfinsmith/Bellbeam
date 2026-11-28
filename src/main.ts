@@ -29,6 +29,7 @@ import { ask, resetChat, MODEL } from './assistant';
 import { session, joinSession, leaveSession } from './collab';
 import { samplePdf, sampleSpec } from './sample';
 import { initUpdates } from './updates';
+import { initWhatsNew, showWhatsNew } from './whatsnew';
 import { initJobtread, renderJobtread, saveToJobtread, savesToJob } from './jobtreadui';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -435,7 +436,7 @@ $('#tabbar').addEventListener('drop', e => { if (dragTab < 0) return; e.preventD
 $('#tabbar').addEventListener('dragend', () => { dragTab = -1; document.querySelectorAll('.tab.over').forEach(x => x.classList.remove('over')); });
 on('tabs', renderTabs); on('markups', () => { const el = document.querySelector('.tab.on'); if (el && state.dirty && !el.querySelector('i')) renderTabs(); });
 
-const menu: Record<string, () => void> = { open: doOpen, save: () => doSave(), saveAs: () => doSave(true), exportFlat: () => doExport('flat'), exportCsv: () => doExport('csv'), report: () => doExport('report'), print: () => doExport('print'), find: () => { $<HTMLInputElement>('#find').focus(); $<HTMLInputElement>('#find').select(); }, toggleMarkups: () => toggleMarkups(), fieldMode: () => toggleField(), prefs: () => prefs(), help: () => help(), undo, redo,
+const menu: Record<string, () => void> = { open: doOpen, save: () => doSave(), saveAs: () => doSave(true), exportFlat: () => doExport('flat'), exportCsv: () => doExport('csv'), report: () => doExport('report'), print: () => doExport('print'), find: () => { $<HTMLInputElement>('#find').focus(); $<HTMLInputElement>('#find').select(); }, toggleMarkups: () => toggleMarkups(), fieldMode: () => toggleField(), prefs: () => prefs(), help: () => help(), whatsNew: () => showWhatsNew(), undo, redo,
   closeTab: () => doClose(), nextTab: () => { if (tabs.length > 1 && !locked()) switchTab((tabState.active + 1) % tabs.length); }, prevTab: () => { if (tabs.length > 1 && !locked()) switchTab((tabState.active - 1 + tabs.length) % tabs.length); },
   zoomIn: () => setZoom(state.zoom * 1.25), zoomOut: () => setZoom(state.zoom / 1.25), fitPage: () => fit('page'), fitWidth: () => fit('width') };
 bridge.onMenu(cmd => menu[cmd]?.());
@@ -673,7 +674,7 @@ function help() {
   back.addEventListener('keydown', e => { if (e.key === 'Escape') back.remove(); }); document.body.append(back); (back.querySelector('button') as HTMLElement).focus();
 }
 $('#b-help').onclick = help;
-$('#b-prefs').onclick = e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); showMenu(r.right - 200, r.bottom + 4, [['Preferences…', prefs], ['Keyboard shortcuts', help], ...(isDesktop ? [['Check for updates…', () => (bridge as any).update('check')] as [string, () => void]] : [])]); };
+$('#b-prefs').onclick = e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); showMenu(r.right - 200, r.bottom + 4, [['Preferences…', prefs], ['Keyboard shortcuts', help], ["What's new in this version", showWhatsNew], ...(isDesktop ? [['Check for updates…', () => (bridge as any).update('check')] as [string, () => void]] : [])]); };
 
 /* ---------- recent files, unsaved-changes tracking, version ---------- */
 async function renderRecents() {
@@ -731,7 +732,7 @@ initJobtread({ load, listed: listedMarkups, locked });
 on('doc', renderJobtread); on('tabs', renderJobtread);
 
 /* ---------- boot ---------- */
-initInteractions(); renderTools(); renderSymbols(); renderProps(); renderList(); renderScale(); renderPages(); renderSession(); introChat(); renderField(); renderTabs();
+initInteractions(); renderTools(); renderSymbols(); renderProps(); renderList(); renderScale(); renderPages(); renderSession(); introChat(); renderField(); renderTabs(); initWhatsNew();
 if (localStorage.getItem('bb.field') || (!isDesktop && matchMedia('(pointer: coarse)').matches && innerWidth < 1100)) setField(true);
 $('#viewport').dataset.tool = 'select';
 // test / automation hook

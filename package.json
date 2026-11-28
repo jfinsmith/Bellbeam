@@ -1,7 +1,7 @@
 {
   "name": "bellbeam",
   "productName": "Bellbeam",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "PDF markup, takeoff and collaboration for general contractors on macOS, with Claude built in.",
   "private": true,
   "main": "electron/main.cjs",
@@ -11,10 +11,10 @@
     "start": "npm run build && electron .",
     "dist": "npm run build && electron-builder --mac",
     "relay": "node server/relay.mjs",
-    "test": "node test/smoke.mjs && node test/update.cjs && node test/mcp.cjs",
+    "test": "node test/smoke.mjs && node test/whatsnew.mjs && node test/update.cjs && node test/mcp.cjs",
     "mcp": "node mcp/server.mjs",
-    "prebuild": "node scripts/copy-pdfjs.mjs",
-    "predev": "node scripts/copy-pdfjs.mjs"
+    "prebuild": "node scripts/copy-pdfjs.mjs && node scripts/whats-new.mjs",
+    "predev": "node scripts/copy-pdfjs.mjs && node scripts/whats-new.mjs"
   },
   "build": {
     "appId": "com.bellbeam.app",

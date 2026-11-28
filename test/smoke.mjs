@@ -370,6 +370,17 @@ try {
   assert.equal(await page.evaluate(() => __bb.state.markups.length), nNow, 'autosave restores markups after a reload');
   assert.equal(await page.evaluate(() => __bb.loadStamps().length), 2, 'custom stamps are still in the app after a restart');
   assert.equal(await page.evaluate(() => __bb.state.changeOrders.length), 1, 'and the change-order log');
+  // ---- "What's new" appears once after an update, not on a first launch ----
+  const wn = await browser.newPage({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: shots ? 2 : 1 });
+  await wn.goto('http://localhost:4317/'); await wn.waitForFunction(() => localStorage.getItem('bb.seenVersion'));
+  assert.equal(await wn.locator('#whatsnew').count(), 0, 'nothing on a first-ever launch');
+  await wn.evaluate(() => localStorage.setItem('bb.seenVersion', '0.9.0')); await wn.reload(); await wn.waitForSelector('#whatsnew li');
+  const wnText = await wn.textContent('#whatsnew'); assert.ok(/What's new in Bellbeam \d+\.\d+\.\d+/.test(wnText) && (await wn.locator('#whatsnew li').count()) >= 1, wnText);
+  if (shots) await wn.screenshot({ path: '/tmp/bb-whatsnew.png' });
+  await wn.click('#whatsnew button'); await wn.reload(); await wn.waitForFunction(() => localStorage.getItem('bb.seenVersion')); await wn.waitForTimeout(400);
+  assert.equal(await wn.locator('#whatsnew').count(), 0, 'not shown again for the same version');
+  await wn.click('#b-prefs'); await wn.click(".ctx >> text=What's new"); await wn.waitForSelector('#whatsnew li'); await wn.close();
+  console.log("what's new popup: ok");
   // field mode on a tablet-sized touch screen
   const tablet = await browser.newContext({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true, deviceScaleFactor: shots ? 2 : 1 });
   const tp = await tablet.newPage(); tp.on('pageerror', e => errors.push(String(e)));

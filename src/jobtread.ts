@@ -58,20 +58,27 @@ export async function download(url: string): Promise<Uint8Array> {
 }
 /** Upload bytes as a new file on a job: request an upload slot, send the bytes to it, then attach it to the job. */
 export async function uploadToJob(orgId: string, jobId: string, name: string, bytes: Uint8Array, opts: { folder?: string; description?: string; type?: string } = {}): Promise<{ id: string; name: string }> {
-  const up = (await call(Q.uploadRequest(orgId, bytes.length, opts.type || 'application/pdf'))).createdUploadRequest;
+  // a mutation's result comes back nested under the mutation's own name, e.g. createUploadRequest.createdUploadRequest
+  const up = (await call(Q.uploadRequest(orgId, bytes.length, opts.type || 'application/pdf'))).createUploadRequest?.createdUploadRequest;
   if (!up?.url) throw new Error('JobTread did not return an upload address.');
   const put = await (bridge as any).httpSend(up.url, up.method || 'PUT', up.headers || {}, bytes);
   if (put?.error) throw new Error(`Upload failed: ${put.error}`);
-  return (await call(Q.createFile(jobId, name, up.id, opts.folder, opts.description))).createdFile;
+  const f = (await call(Q.createFile(jobId, name, up.id, opts.folder, opts.description))).createFile?.createdFile;
+  if (!f?.id) throw new Error('The file was uploaded, but JobTread did not confirm attaching it to the job. Check the job\'s files before trying again.');
+  return f;
 }
 /** Remove a file from JobTread. Only ever called for a copy Bellbeam itself saved earlier, after its replacement has been uploaded. */
 export async function deleteFile(id: string): Promise<void> { await call(Q.deleteFile(id)); }
 export async function pushBudget(jobId: string, groupName: string, description: string, lines: JtBudgetLine[]): Promise<{ id: string; name: string }> {
   if (!lines.length) throw new Error('Nothing to send.');
-  return (await call(Q.budgetGroup(jobId, groupName, description, lines))).createdCostGroup;
+  const g = (await call(Q.budgetGroup(jobId, groupName, description, lines))).createCostGroup?.createdCostGroup;
+  if (!g?.id) throw new Error('JobTread accepted the request but did not confirm the new budget group. Check the job budget before trying again.');
+  return g;
 }
 export async function createTodo(jobId: string, name: string, description: string, notify = false): Promise<{ id: string }> {
-  return (await call(Q.todo(jobId, name, description, notify))).createdTask;
+  const t = (await call(Q.todo(jobId, name, description, notify))).createTask?.createdTask;
+  if (!t?.id) throw new Error('JobTread accepted the request but did not confirm the new to-do. Check the job\'s to-dos before trying again.');
+  return t;
 }
 
 /** Best match of a Bellbeam takeoff unit (ea, lf, sf, cy, m², …) to one of the organization's JobTread units. */

@@ -2,6 +2,10 @@
 
 The section for the version in `package.json` becomes the release notes users see in the update popup.
 
+## 1.3.0
+- Fixed: saving or sending to JobTread failed with "JobTread did not return an upload address". Saving a drawing to its job, sending a copy or a report, adding takeoff to the budget and creating to-dos now complete and confirm properly.
+- New: after each update, Bellbeam shows a short "What's new" note the first time it opens. You can reopen it from Help → What's New.
+
 ## 1.2.0
 - Save to JobTread: on a drawing linked to a JobTread job, Save (⌘S) now saves the marked-up PDF into the job's files. The first save asks for the file name, folder, and whether later saves replace your previous save or are kept as numbered versions; after that, ⌘S just saves. Save As still makes a copy on this computer.
 - Drawings opened from JobTread save back to their job by default. The original drawing in JobTread is never changed or removed.

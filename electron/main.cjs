@@ -50,7 +50,7 @@ function buildMenu() {
     { label: 'Edit', submenu: [m('Undo', 'undo'), m('Redo', 'redo'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' }, m('Find…', 'find', 'CmdOrCtrl+F')] },
     { label: 'View', submenu: [m('Zoom In', 'zoomIn'), m('Zoom Out', 'zoomOut'), m('Fit Page', 'fitPage'), m('Fit Width', 'fitWidth'), { type: 'separator' }, m('Field Mode', 'fieldMode', 'Shift+CmdOrCtrl+M'), m('Show or Hide Markups', 'toggleMarkups', 'Shift+CmdOrCtrl+H'), m('Toggle Left Sidebar', 'toggleLeft', 'CmdOrCtrl+['), m('Toggle Right Sidebar', 'toggleRight', 'CmdOrCtrl+]'), { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
     { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, m('Next Tab', 'nextTab', 'Ctrl+Tab'), m('Previous Tab', 'prevTab', 'Ctrl+Shift+Tab'), { type: 'separator' }, { role: 'close', accelerator: 'Shift+CmdOrCtrl+W' }] },
-    { label: 'Help', submenu: [m('Keyboard Shortcuts', 'help'), ...(process.platform === 'darwin' ? [] : [{ label: 'Check for Updates…', click: () => updater.check(true) }])] },
+    { label: 'Help', submenu: [m('Keyboard Shortcuts', 'help'), m("What's New", 'whatsNew'), ...(process.platform === 'darwin' ? [] : [{ label: 'Check for Updates…', click: () => updater.check(true) }])] },
   ]));
 }
 
@@ -146,7 +146,7 @@ ipcMain.handle('http:send', async (_e, { url, method, headers, bytes }) => {
   try {
     const m = String(method || 'PUT').toUpperCase(); if (m !== 'PUT' && m !== 'POST') throw new Error('Unsupported upload method');
     const res = await net.fetch(webUrl(url), { method: m, headers: headers || {}, body: Buffer.from(bytes) });
-    return res.ok ? { ok: true } : { error: `storage answered ${res.status}` };
+    return res.ok ? { ok: true } : { error: `storage answered ${res.status} ${(await res.text().catch(() => '')).slice(0, 200)}` };
   } catch (e) { return { error: e.message }; }
 });
 

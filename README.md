@@ -38,6 +38,12 @@ Bellbeam checks GitHub for a newer release when it starts and every four hours, 
 
 Bellbeam must be in the Applications folder (not run from the `.dmg`) to update itself. If it cannot, the popup offers the download page instead.
 
+### "What's new" after an update
+
+The first time Bellbeam opens after an update it shows a short "What's new" note, which can be reopened from **Help → What's New**. The note is written once per release, during the GitHub build, by Claude Haiku from that version's `CHANGELOG.md` section, so every user sees the same text and nobody needs an API key of their own.
+
+To turn this on, add an Anthropic API key as a repository secret named `ANTHROPIC_API_KEY` (GitHub → the repository → Settings → Secrets and variables → Actions → New repository secret). Without the secret, or if the call fails or returns something unusable, the note is the changelog bullets exactly as written. The build log says which was used.
+
 ### Publishing an update (maintainers)
 
 1. Bump `version` in `package.json` and add a `## <version>` section to `CHANGELOG.md`; that section is what users see in the popup.
@@ -111,7 +117,7 @@ Pushes that do not change the version build the app but do not publish a release
 - Saved PDFs show markups in any viewer and stay editable in Bellbeam; flattened export
 - Work is autosaved on the device and can be resumed after a crash or restart; a warning appears before closing with unsaved changes
 - Recent files on the start screen and in File → Open Recent
-- In-app updates from GitHub Releases
+- In-app updates from GitHub Releases, with a short "What's new" note after each update
 
 ## Build from source
 
@@ -192,7 +198,7 @@ The relay syncs sessions and also serves the app, so an iPad or iPhone on the sa
 npm run build && npm test
 ```
 
-`node test/smoke.mjs` drives the built app in Chromium: drawing and measuring, symbol search, Claude's tools, visual search, revision compare, costs, documents, PDF links, save/reopen, tabs, page reordering/rotation/insertion, combining documents, custom stamps, deep-zoom sharpness and memory release, find, snapping, legend, comments, reports, password-protected PDFs, markups on rotated sheets, the Claude chat loop with a scripted model, the JobTread flow against a test server that enforces JobTread's published schema, autosave recovery, a two-window live session and a touch-tablet punch item. `node test/mcp.cjs` launches the desktop app and exercises the Claude Desktop connector, and `node test/update.cjs` runs the updater against a fake release server (popup, checksum rejection, download, swap, relaunch). All need `playwright`; the last two need a display (`xvfb-run -a npm test` on Linux).
+`node test/smoke.mjs` drives the built app in Chromium: drawing and measuring, symbol search, Claude's tools, visual search, revision compare, costs, documents, PDF links, save/reopen, tabs, page reordering/rotation/insertion, combining documents, custom stamps, deep-zoom sharpness and memory release, find, snapping, legend, comments, reports, password-protected PDFs, markups on rotated sheets, the Claude chat loop with a scripted model, the JobTread flow against a test server that enforces JobTread's published schema, autosave recovery, a two-window live session and a touch-tablet punch item. `node test/whatsnew.mjs` checks the "What's new" writer against a stand-in for the Claude API. `node test/mcp.cjs` launches the desktop app and exercises the Claude Desktop connector, and `node test/update.cjs` runs the updater against a fake release server (popup, checksum rejection, download, swap, relaunch). All need `playwright`; the last two need a display (`xvfb-run -a npm test` on Linux).
 
 ## Layout
 
