@@ -2,6 +2,11 @@
 
 The section for the version in `package.json` becomes the release notes users see in the update popup.
 
+## 1.3.1
+- The macOS keychain password prompt no longer appears every time Bellbeam opens. It now appears only if you have saved a Claude or JobTread key, and only at the moment that key is first used (opening the JobTread tab, saving to a job, or sending a message to Claude).
+- Bellbeam now opens filling the screen.
+- The toolbar fits on one row on a 1440-wide window: Scale and Hide markups are more compact, and Keyboard shortcuts moved into the ⚙ menu and the Help menu.
+
 ## 1.3.0
 - Fixed: saving or sending to JobTread failed with "JobTread did not return an upload address". Saving a drawing to its job, sending a copy or a report, adding takeoff to the budget and creating to-dos now complete and confirm properly.
 - New: after each update, Bellbeam shows a short "What's new" note the first time it opens. You can reopen it from Help → What's New.

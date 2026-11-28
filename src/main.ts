@@ -30,7 +30,7 @@ import { session, joinSession, leaveSession } from './collab';
 import { samplePdf, sampleSpec } from './sample';
 import { initUpdates } from './updates';
 import { initWhatsNew, showWhatsNew } from './whatsnew';
-import { initJobtread, renderJobtread, saveToJobtread, savesToJob } from './jobtreadui';
+import { initJobtread, renderJobtread, saveToJobtread, savesToJob, jobtreadShown } from './jobtreadui';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -45,6 +45,7 @@ function showTab(side: string, tab: string) {
   const aside = $('#' + side);
   aside.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', (x as HTMLElement).dataset.tab === tab));
   aside.querySelectorAll<HTMLElement>('section').forEach(s => { s.hidden = s.dataset.pane !== tab; });
+  if (tab === 'jobtread') jobtreadShown();
 }
 
 /* ---------- tools ---------- */
@@ -608,7 +609,7 @@ window.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.
 on('tabs', () => { ui.search = { hits: [], cur: -1 }; $('#find-n').textContent = ''; $<HTMLInputElement>('#find').dataset.q = ''; });
 
 /* ---------- show / hide markups ---------- */
-function toggleMarkups() { ui.hideMarkups = !ui.hideMarkups; $('#b-eye').textContent = ui.hideMarkups ? 'Show' : 'Hide'; if (ui.hideMarkups) select([]); renderAll(); }
+function toggleMarkups() { ui.hideMarkups = !ui.hideMarkups; $('#b-eye').classList.toggle('off', ui.hideMarkups); $('#b-eye').title = ui.hideMarkups ? 'Markups are hidden. Click to show them (⇧⌘H)' : 'Hide all markups (⇧⌘H)'; if (ui.hideMarkups) select([]); renderAll(); }
 $('#b-eye').onclick = toggleMarkups;
 
 /* ---------- right-click menu ---------- */
@@ -673,7 +674,6 @@ function help() {
   back.addEventListener('click', e => { if (e.target === back || (e.target as HTMLElement).tagName === 'BUTTON') back.remove(); });
   back.addEventListener('keydown', e => { if (e.key === 'Escape') back.remove(); }); document.body.append(back); (back.querySelector('button') as HTMLElement).focus();
 }
-$('#b-help').onclick = help;
 $('#b-prefs').onclick = e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); showMenu(r.right - 200, r.bottom + 4, [['Preferences…', prefs], ['Keyboard shortcuts', help], ["What's new in this version", showWhatsNew], ...(isDesktop ? [['Check for updates…', () => (bridge as any).update('check')] as [string, () => void]] : [])]); };
 
 /* ---------- recent files, unsaved-changes tracking, version ---------- */

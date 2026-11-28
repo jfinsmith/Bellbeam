@@ -13,7 +13,7 @@ const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g,
 const B = bridge as any;
 
 const ui = { me: null as Awaited<ReturnType<typeof jt.whoami>> | null, orgId: localStorage.getItem('bb.jt.org') || '', search: '', jobs: [] as jt.JtJob[], nextPage: null as string | null,
-  job: null as jt.JtJob | null, files: [] as jt.JtFile[], folders: [] as string[], moreFiles: false, busy: '', error: '' };
+  job: null as jt.JtJob | null, files: [] as jt.JtFile[], folders: [] as string[], moreFiles: false, busy: '', error: '', hasKey: false };
 let ctx: Ctx;
 export const jobtreadOrg = () => ui.orgId;
 
@@ -99,6 +99,7 @@ export const savesToJob = (link = state.jobtread) => !!link && (link.saveTo === 
  */
 export async function saveToJobtread(askOptions = false): Promise<boolean> {
   const link = state.jobtread; if (!link || !state.pdf) return false;
+  if (!ui.me && ui.hasKey) await connect(true); // a saved key is only read when it is first needed
   if (!ui.me) { toast('Connect to JobTread in the JobTread tab to save this drawing to its job. Use Save As to keep a copy on this computer.', 7000); return false; }
   let opts = link;
   if (askOptions || !link.saveName) {
@@ -205,9 +206,9 @@ export function initJobtread(c: Ctx) {
     if (a === 'connect') {
       const k = await askText('JobTread grant key', '', { password: true, hint: 'JobTread → your profile → Grants → create a grant, then paste the key here.' }); if (!k?.trim()) return;
       if (!(await B.jtSetKey(k.trim()))) { ui.error = 'This computer cannot store the key securely.'; render(); return; }
-      if (!(await connect())) await B.jtSetKey('');
+      if (await connect()) ui.hasKey = true; else await B.jtSetKey('');
     }
-    if (a === 'disconnect') { await B.jtSetKey(''); Object.assign(ui, { me: null, jobs: [], job: null, files: [], error: '' }); render(); toast('Disconnected from JobTread. The grant key was removed from this computer.'); }
+    if (a === 'disconnect') { await B.jtSetKey(''); Object.assign(ui, { hasKey: false, me: null, jobs: [], job: null, files: [], error: '' }); render(); toast('Disconnected from JobTread. The grant key was removed from this computer.'); }
     if (a === 'more') await loadJobs(true);
     if (a === 'back') { ui.job = null; ui.files = []; ui.error = ''; render(); }
     if (a === 'link' && ui.job && state.pdf) { state.jobtread = { orgId: ui.orgId, jobId: ui.job.id, jobName: ui.job.name, jobNumber: ui.job.number }; metaChanged(); render(); }
@@ -224,6 +225,10 @@ export function initJobtread(c: Ctx) {
   host.addEventListener('input', e => { const t = e.target as HTMLInputElement; if (t.dataset.jt !== 'search') return; ui.search = t.value; clearTimeout(st); st = window.setTimeout(async () => { ui.job = null; await loadJobs(); const el = $<HTMLInputElement>('#p-jobtread [data-jt=search]'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 450); });
   host.addEventListener('change', async e => { const t = e.target as HTMLSelectElement; if (t.dataset.jt === 'org') { ui.orgId = t.value; localStorage.setItem('bb.jt.org', ui.orgId); ui.job = null; await loadJobs(); } });
   render();
-  B.jtHasKey?.().then((has: boolean) => { if (has) connect(true); });
+  // Reading a saved key can make macOS ask for the login password, so it waits until JobTread is actually used:
+  // when this tab is opened, or when a linked drawing is saved.
+  B.jtHasKey?.().then((has: boolean) => { ui.hasKey = !!has; if (has && !$('#p-jobtread').hidden) jobtreadShown(); });
 }
+/** Called when the JobTread tab comes into view. */
+export function jobtreadShown() { if (ui.hasKey && !ui.me && !ui.busy) connect(true); }
 export const renderJobtread = render;

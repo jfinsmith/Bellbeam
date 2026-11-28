@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, safeStorage, shell, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -22,9 +22,16 @@ const send = (ch, payload) => win && win.webContents.send(ch, payload);
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1500, height: 950, minWidth: 980, minHeight: 620, title: 'Bellbeam', backgroundColor: '#0b1220',
+    width: 1500, height: 950, minWidth: 980, minHeight: 620, title: 'Bellbeam', backgroundColor: '#0b1220', show: false,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  // always open filling the screen (maximized, not full-screen), then show, so there is no flash of a small window
+  win.once('ready-to-show', () => {
+    if (!win) return;
+    win.maximize();
+    if (!win.isMaximized()) win.setBounds(screen.getDisplayMatching(win.getBounds()).workArea); // where the system ignores a maximize request, size it to the screen directly
+    win.show();
   });
   win.loadURL('app://bellbeam/index.html');
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
@@ -90,7 +97,10 @@ ipcMain.handle('file:save', async (_e, { bytes, name, path: target, filters }) =
 
 /* ---------- Claude (the API key never reaches the renderer) ---------- */
 const keyFile = () => path.join(app.getPath('userData'), 'anthropic.key');
+// The encryption key for saved API keys lives in the macOS Keychain, and touching it can make macOS ask for the login
+// password. So the Keychain is only consulted when a key file actually exists, and only at the moment the key is needed.
 function loadKey() {
+  if (!fs.existsSync(keyFile())) return null;
   try { return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(fs.readFileSync(keyFile())) : null; } catch { return null; }
 }
 ipcMain.handle('claude:setKey', (_e, key) => {
@@ -99,7 +109,7 @@ ipcMain.handle('claude:setKey', (_e, key) => {
   fs.writeFileSync(keyFile(), safeStorage.encryptString(String(key).trim()), { mode: 0o600 });
   return true;
 });
-ipcMain.handle('claude:hasKey', () => !!loadKey() || !!process.env.ANTHROPIC_API_KEY);
+ipcMain.handle('claude:hasKey', () => fs.existsSync(keyFile()) || !!process.env.ANTHROPIC_API_KEY); // no Keychain access just to ask
 ipcMain.handle('claude:create', async (_e, params) => {
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
   const key = loadKey();
@@ -121,6 +131,7 @@ const JT_API = (!app.isPackaged && process.env.BELLBEAM_JT_API) || 'https://api.
 const jtKeyFile = () => path.join(app.getPath('userData'), 'jobtread.key');
 const jtKey = () => {
   if (TESTING && process.env.BELLBEAM_JT_TEST_KEY) return process.env.BELLBEAM_JT_TEST_KEY; // test hook, ignored in packaged builds
+  if (!fs.existsSync(jtKeyFile())) return null;
   try { return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(fs.readFileSync(jtKeyFile())) : null; } catch { return null; }
 };
 ipcMain.handle('jt:setKey', (_e, key) => {
@@ -128,7 +139,7 @@ ipcMain.handle('jt:setKey', (_e, key) => {
   if (!safeStorage.isEncryptionAvailable()) return false;
   fs.writeFileSync(jtKeyFile(), safeStorage.encryptString(String(key).trim()), { mode: 0o600 }); return true;
 });
-ipcMain.handle('jt:hasKey', () => !!jtKey());
+ipcMain.handle('jt:hasKey', () => !!(TESTING && process.env.BELLBEAM_JT_TEST_KEY) || fs.existsSync(jtKeyFile())); // no Keychain access just to ask
 ipcMain.handle('jt:call', async (_e, query) => {
   const key = jtKey(); if (!key) return { error: 'Connect to JobTread first.' };
   try {

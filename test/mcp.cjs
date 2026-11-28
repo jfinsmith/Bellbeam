@@ -7,6 +7,8 @@ const path = require('node:path');
   const app = await _electron.launch({ executablePath: path.join(root, 'node_modules/electron/dist/electron'), cwd: root, args: ['.', '--no-sandbox'], env: { ...process.env, BELLBEAM_TEST: '1', BELLBEAM_JT_API: jtm.url + '/pave', BELLBEAM_JT_TEST_KEY: 'test-key' } });
   const w = await app.firstWindow();
   await w.click('#b-sample'); await w.waitForSelector('.page canvas[data-s]', { timeout: 20000 });
+  const win = await app.evaluate(({ BrowserWindow, screen }) => { const b = BrowserWindow.getAllWindows()[0], a = screen.getPrimaryDisplay().workAreaSize, s = b.getBounds(); return { visible: b.isVisible(), maximized: b.isMaximized(), fills: s.width >= a.width - 2 && s.height >= a.height - 40 }; });
+  console.log('window on launch:', JSON.stringify(win)); if (!win.visible || !(win.maximized || win.fills)) throw new Error('window did not open maximized');
   const desk = await w.evaluate(async () => ({ version: await window.bellbeam.version(), recents: Array.isArray(await window.bellbeam.recents()), shown: document.querySelector('#ver').textContent }));
   console.log('desktop:', JSON.stringify(desk));
   if (desk.version !== require('../package.json').version || !desk.recents) throw new Error('desktop bridge check failed');

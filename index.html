@@ -22,12 +22,11 @@
   <div class="grp"><button id="b-undo" title="Undo (⌘Z)">↶</button><button id="b-redo" title="Redo (⇧⌘Z)">↷</button></div>
   <div class="grp"><button id="b-zout">−</button><span id="zoom">100%</span><button id="b-zin">+</button><button id="b-fitw" title="Fit width">↔</button><button id="b-fitp" title="Fit page (⌘0)">⤢</button></div>
   <div class="grp"><input id="pg" type="number" min="1" value="1"/><span id="pgn">/ 0</span></div>
-  <div class="grp scale"><label>Scale</label><select id="scale"></select><button id="b-cal" title="Calibrate from a known dimension">Calibrate</button></div>
+  <div class="grp scale"><select id="scale" title="Drawing scale for this page"></select><button id="b-cal" title="Calibrate from a known dimension">Calibrate</button></div>
   <div class="grp find"><input id="find" type="search" placeholder="Find text  ⌘F"/><span id="find-n" class="muted"></span></div>
   <span class="fill"></span>
   <button id="b-field" title="Switch between the desktop layout and the big-button field layout for tablets and phones (⇧⌘M)"><svg viewBox="0 0 20 20"><path d="M5 2h10a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V3a1 1 0 011-1zM8.500 15.500h3"/></svg><span>Field mode</span></button>
-  <button id="b-eye" title="Show or hide all markups (⇧⌘H)">Hide</button>
-  <button id="b-help" title="Keyboard shortcuts">?</button>
+  <button id="b-eye" class="icon" title="Hide all markups (⇧⌘H)"><svg viewBox="0 0 20 20"><path d="M1.500 10s3-5.500 8.500-5.500 8.500 5.500 8.500 5.500-3 5.500-8.500 5.500S1.500 10 1.500 10z"/><circle cx="10" cy="10" r="2.500"/><path class="slash" d="M3 17L17 3"/></svg></button>
   <button id="b-prefs" title="Preferences, field mode and more">⚙</button>
 
 </header>

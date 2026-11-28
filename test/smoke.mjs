@@ -96,6 +96,10 @@ try {
   assert.equal(await page.evaluate(() => __bb.state.docScale?.label), `1/4" = 1'-0"`, 'a joiner does not reset the session scale');
   assert.equal(await p2.evaluate(() => __bb.state.docScale?.label), `1/4" = 1'-0"`, 'joiner receives the scale');
   console.log('session sync: ok');
+  // ---- the toolbar fits on one row at a 1440-wide Mac window (with room for the window buttons) ----
+  await page.setViewportSize({ width: 1440, height: 900 }); await page.evaluate(() => document.body.classList.add('desktop'));
+  const barH = await page.evaluate(() => document.querySelector('#top').offsetHeight); assert.ok(barH <= 50, `toolbar is a single row (${barH}px tall)`);
+  await page.evaluate(() => document.body.classList.remove('desktop')); await page.setViewportSize({ width: 1500, height: 950 });
   // ---- field mode is one click away on the desktop, and one click back ----
   await page.click('#b-field'); assert.ok(await page.evaluate(() => document.body.classList.contains('field') && getComputedStyle(document.querySelector('#fieldbar')).display === 'flex'), 'toolbar button turns field mode on');
   assert.equal((await page.textContent('#b-field')).trim(), 'Desk mode'); assert.ok(await page.isVisible('#b-field'), 'the way back stays visible');
