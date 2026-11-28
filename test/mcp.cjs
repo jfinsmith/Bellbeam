@@ -6,6 +6,8 @@ const path = require('node:path');
   const jtm = await (await import('./jobtread-mock.mjs')).startMock();
   const app = await _electron.launch({ executablePath: path.join(root, 'node_modules/electron/dist/electron'), cwd: root, args: ['.', '--no-sandbox'], env: { ...process.env, BELLBEAM_TEST: '1', BELLBEAM_JT_API: jtm.url + '/pave', BELLBEAM_JT_TEST_KEY: 'test-key' } });
   const w = await app.firstWindow();
+  // the window is created hidden and shown once it has sized itself; wait for that before clicking
+  for (let i = 0; i < 100 && !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isVisible())); i++) await new Promise(r => setTimeout(r, 100));
   await w.click('#b-sample'); await w.waitForSelector('.page canvas[data-s]', { timeout: 20000 });
   const win = await app.evaluate(({ BrowserWindow, screen }) => { const b = BrowserWindow.getAllWindows()[0], a = screen.getPrimaryDisplay().workAreaSize, s = b.getBounds(); return { visible: b.isVisible(), maximized: b.isMaximized(), fills: s.width >= a.width - 2 && s.height >= a.height - 40 }; });
   console.log('window on launch:', JSON.stringify(win)); if (!win.visible || !(win.maximized || win.fills)) throw new Error('window did not open maximized');

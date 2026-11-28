@@ -22,6 +22,8 @@ const { execFileSync } = require('node:child_process');
   const app = await _electron.launch({ executablePath: path.join(root, 'node_modules/electron/dist/electron'), cwd: root, args: ['.', '--no-sandbox'],
     env: { ...process.env, BELLBEAM_TEST: '1', BELLBEAM_UPDATE_TEST: JSON.stringify({ api: `http://127.0.0.1:${srv.address().port}/latest`, target, relaunch: `touch "${marker}"` }) } });
   const w = await app.firstWindow();
+  // the window is created hidden and shown once it has sized itself; wait for that before clicking
+  for (let i = 0; i < 100 && !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isVisible())); i++) await new Promise(r => setTimeout(r, 100));
   await w.waitForSelector('#update [data-u=download]', { timeout: 15000 });
   console.log('popup:', await w.textContent('#update h3'), '|', (await w.textContent('#update .notes')).replace(/\n/g, ' / '));
   await w.click('#update [data-u=download]');

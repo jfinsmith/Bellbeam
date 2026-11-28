@@ -63,6 +63,9 @@ export interface JtLink {
   orgId: string; jobId: string; jobName: string; jobNumber: string; fileName?: string;
   saveTo?: 'jobtread' | 'local'; // where Save (⌘S) goes for this document
   saveName?: string; saveFolder?: string; savePolicy?: 'replace' | 'versions';
+  savePlans?: boolean; // also put each sheet in the job's Plans area
+  catalog?: Record<string, { id: string; unitId?: string; costCodeId?: string; costTypeId?: string; unitPrice?: number }>; // takeoff subject → JobTread catalog item it was priced from
+  planIds?: Record<number, string>; // JobTread plan for each page (0-based), so later saves add a new version to the same plan
   savedFileId?: string; // the copy Bellbeam last saved to the job (the only JobTread file Bellbeam will ever remove)
   version?: number;
 }

@@ -2,6 +2,15 @@
 
 The section for the version in `package.json` becomes the release notes users see in the update popup.
 
+## 1.4.0
+More JobTread, plus a step-by-step guide (JobTread tab → How to use this)
+- Save to the job's Plans: choose "Files and Plans" when saving and each sheet becomes a plan, named by sheet number and carrying its scale. Saving again adds a new version to the same plans.
+- Price the takeoff from your JobTread catalog: items named like a catalog item get its unit cost, and stay linked to it when added to the job budget.
+- To-dos created from markups are pinned on the job's plan at the markup's location, and "Update to-do status from JobTread" marks finished ones Completed.
+- Add a daily log with notes and the day's field photos.
+- Post a note to the job for your own team.
+- RFIs, change requests and punch items can be put straight into the job's files.
+
 ## 1.3.1
 - The macOS keychain password prompt no longer appears every time Bellbeam opens. It now appears only if you have saved a Claude or JobTread key, and only at the moment that key is first used (opening the JobTread tab, saving to a job, or sending a message to Claude).
 - Bellbeam now opens filling the screen.

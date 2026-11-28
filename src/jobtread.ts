@@ -56,17 +56,68 @@ export async function download(url: string): Promise<Uint8Array> {
   if (r?.error) throw new Error(r.error);
   return r.bytes as Uint8Array;
 }
-/** Upload bytes as a new file on a job: request an upload slot, send the bytes to it, then attach it to the job. */
-export async function uploadToJob(orgId: string, jobId: string, name: string, bytes: Uint8Array, opts: { folder?: string; description?: string; type?: string } = {}): Promise<{ id: string; name: string }> {
+/** Send bytes to JobTread's storage and return the upload request id, ready to attach to a file, daily log or comment. */
+export async function uploadBytes(orgId: string, bytes: Uint8Array, type: string): Promise<string> {
   // a mutation's result comes back nested under the mutation's own name, e.g. createUploadRequest.createdUploadRequest
-  const up = (await call(Q.uploadRequest(orgId, bytes.length, opts.type || 'application/pdf'))).createUploadRequest?.createdUploadRequest;
+  const up = (await call(Q.uploadRequest(orgId, bytes.length, type))).createUploadRequest?.createdUploadRequest;
   if (!up?.url) throw new Error('JobTread did not return an upload address.');
   const put = await (bridge as any).httpSend(up.url, up.method || 'PUT', up.headers || {}, bytes);
   if (put?.error) throw new Error(`Upload failed: ${put.error}`);
-  const f = (await call(Q.createFile(jobId, name, up.id, opts.folder, opts.description))).createFile?.createdFile;
+  return up.id;
+}
+/** Upload bytes as a new file on a job: request an upload slot, send the bytes to it, then attach it to the job. */
+export async function uploadToJob(orgId: string, jobId: string, name: string, bytes: Uint8Array, opts: { folder?: string; description?: string; type?: string } = {}): Promise<{ id: string; name: string }> {
+  const upId = await uploadBytes(orgId, bytes, opts.type || 'application/pdf');
+  const f = (await call(Q.createFile(jobId, name, upId, opts.folder, opts.description))).createFile?.createdFile;
   if (!f?.id) throw new Error('The file was uploaded, but JobTread did not confirm attaching it to the job. Check the job\'s files before trying again.');
   return f;
 }
+export async function pinTask(planId: string, taskId: string, x: number, y: number): Promise<void> { await call(Q.pinTask(planId, taskId, x, y)); }
+/** Progress (0–1) of the given to-dos. To-dos deleted in JobTread are simply absent from the result. */
+export async function taskProgress(jobId: string, ids: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const j = (await call(Q.taskStatus(jobId, ids.slice(i, i + 100)))).job; if (!j) throw new Error('That job is not available to this grant key.');
+    for (const t of j.tasks.nodes || []) out.set(t.id, t.progress ?? 0);
+  }
+  return out;
+}
+export interface JtCatalogItem { id: string; name: string; unitCost: number | null; unitPrice: number | null; unitId?: string; unitName?: string; costCodeId?: string; costTypeId?: string }
+/** The organization's catalog item with exactly this name, if there is one. */
+export async function catalogItem(orgId: string, name: string): Promise<JtCatalogItem | null> {
+  const o = (await call(Q.catalogItem(orgId, name))).organization; if (!o) throw new Error('That organization is not available to this grant key.');
+  const n = (o.costItems.nodes || []).find((x: any) => !x.job && !x.document); if (!n) return null;
+  return { id: n.id, name: n.name, unitCost: n.unitCost, unitPrice: n.unitPrice, unitId: n.unit?.id, unitName: n.unit?.name, costCodeId: n.costCode?.id, costTypeId: n.costType?.id };
+}
+export async function createDailyLog(orgId: string, jobId: string, date: string, notes: string, photos: { name: string; bytes: Uint8Array }[]): Promise<string> {
+  const files = []; for (const p of photos) files.push({ name: p.name, uploadRequestId: await uploadBytes(orgId, p.bytes, 'image/jpeg') });
+  const d = (await call(Q.dailyLog(jobId, date, notes, files))).createDailyLog?.createdDailyLog;
+  if (!d?.id) throw new Error('JobTread accepted the request but did not confirm the daily log. Check the job before trying again.');
+  return d.id;
+}
+export async function postJobNote(jobId: string, subject: string, message: string): Promise<string> {
+  const c = (await call(Q.jobNote(jobId, subject, message))).createComment?.createdComment;
+  if (!c?.id) throw new Error('JobTread accepted the request but did not confirm the note. Check the job before trying again.');
+  return c.id;
+}
+export interface JtPlan { id: string; name: string; page: number; file: { id: string; name: string } | null }
+export async function jobPlans(jobId: string): Promise<JtPlan[]> {
+  const out: JtPlan[] = []; let page: string | undefined;
+  for (let n = 0; n < 10; n++) {
+    const j = (await call(Q.jobPlans(jobId, page))).job; if (!j) throw new Error('That job is not available to this grant key.');
+    out.push(...(j.plans.nodes || [])); page = j.plans.nextPage || undefined; if (!page) break;
+  }
+  return out;
+}
+/** Create a plan for one page of a file. Returns the new plan's id. */
+export async function createPlan(jobId: string, fileId: string, name: string, page: number, scale?: number): Promise<string> {
+  const r = (await call(Q.createPlan(jobId, fileId, name, page, scale))).createPlan;
+  const id = r?.job?.plans?.nodes?.[0]?.id;
+  if (!id) throw new Error('JobTread accepted the plan but did not confirm it. Check the job\'s Plans before saving again.');
+  return id;
+}
+/** Point an existing plan at a newer file. JobTread keeps the earlier file as a previous version of the plan. */
+export async function updatePlan(id: string, fileId: string, page: number, scale?: number): Promise<void> { await call(Q.updatePlan(id, fileId, page, scale)); }
 /** Remove a file from JobTread. Only ever called for a copy Bellbeam itself saved earlier, after its replacement has been uploaded. */
 export async function deleteFile(id: string): Promise<void> { await call(Q.deleteFile(id)); }
 export async function pushBudget(jobId: string, groupName: string, description: string, lines: JtBudgetLine[]): Promise<{ id: string; name: string }> {

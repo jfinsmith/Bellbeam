@@ -61,7 +61,7 @@ export function validate(sel, fields = ROOT, where = 'root') {
 
 /** Start the mock. Returns { url, log, close }. `pdf` is served for every file download. */
 export async function startMock({ key = 'test-key', pdf = Buffer.from('%PDF-1.4\n') } = {}) {
-  const log = { queries: [], uploads: {}, files: [], groups: [], tasks: [], deleted: [] };
+  const log = { queries: [], uploads: {}, files: [], groups: [], tasks: [], deleted: [], plans: [], pins: [], dailyLogs: [], comments: [] };
   const ORG = 'org00000001', jobs = [
     { id: 'job00000001', name: 'Smith Kitchen Remodel', number: '1042', closedOn: null, location: { id: 'loc1', name: 'Smith Residence', formattedAddress: '12 Oak St, Dallas, TX', account: { id: 'acc1', name: 'Jane Smith' } } },
     { id: 'job00000002', name: 'Riverside Office TI', number: '1043', closedOn: null, location: { id: 'loc2', name: 'Suite 200', formattedAddress: '400 River Rd, Dallas, TX', account: { id: 'acc2', name: 'Riverside LLC' } } },
@@ -69,6 +69,15 @@ export async function startMock({ key = 'test-key', pdf = Buffer.from('%PDF-1.4\
   let n = 0, base = '';
   const pick = (obj, sel) => Object.fromEntries(Object.keys(sel).filter(k => k !== '$' && k !== '_').map(k => [k, obj[k] && typeof obj[k] === 'object' && !Array.isArray(obj[k]) && Object.keys(sel[k]).length ? pick(obj[k], sel[k]) : obj[k] ?? null]));
   const conn = (nodes, sel) => ({ nextPage: null, nodes: nodes.map(x => pick(x, sel.nodes || {})) });
+  const jobView = (id, sel) => {
+    const j = jobs.find(x => x.id === id); if (!j) return null;
+    const o = { id: j.id, name: j.name, number: j.number, folders: ['Plans', 'Photos'] };
+    if (sel.files) o.files = conn([{ id: 'file00000001', name: 'A-101 Floor Plan.pdf', type: 'application/pdf', size: pdf.length, folder: 'Plans', createdAt: '2026-11-20T15:00:00Z', url: `${base}/file/file00000001` }, ...log.files.filter(f => f.jobId === j.id)], sel.files);
+    if (sel.tasks) { const ids = sel.tasks.$?.where?.[2] || []; o.tasks = conn(log.tasks.filter(t => ids.includes(t.id)).map(t => ({ id: t.id, name: t.name, progress: t.progress ?? 0 })), sel.tasks); }
+    if (sel.plans) { const w = JSON.stringify(sel.plans.$?.where || ''), m = w.match(/\["file","id"\],"=","([^"]+)"\],\["page","=",(\d+)\]/);
+      o.plans = conn(log.plans.filter(p => p.jobId === j.id && (!m || (p.file.id === m[1] && p.page === +m[2]))), sel.plans); }
+    return o;
+  };
   const srv = http.createServer((req, res) => {
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': '*', 'access-control-allow-headers': '*' };
     const end = (code, body, type = 'text/plain') => { res.writeHead(code, { ...cors, 'content-type': type }); res.end(body); };
@@ -94,11 +103,11 @@ export async function startMock({ key = 'test-key', pdf = Buffer.from('%PDF-1.4\
             if (sel.jobs) { const s = JSON.stringify(sel.jobs.$?.where || '').toLowerCase().match(/%([^%]*)%/)?.[1]; o.jobs = conn(jobs.filter(j => !s || `${j.name} ${j.number} ${j.location.account.name}`.toLowerCase().includes(s)), sel.jobs); }
             if (sel.costCodes) o.costCodes = conn([{ id: 'cc1', name: 'Flooring', number: '0900', isActive: true }, { id: 'cc2', name: 'Electrical', number: '1600', isActive: true }, { id: 'cc3', name: 'Old code', number: '9999', isActive: false }], sel.costCodes);
             if (sel.costTypes) o.costTypes = conn([{ id: 'ct1', name: 'Materials', isActive: true }, { id: 'ct2', name: 'Labor', isActive: true }], sel.costTypes);
+            if (sel.costItems) { const nm = sel.costItems.$?.where?.[2]; o.costItems = conn([{ id: 'cat1', name: 'Area', unitCost: 5.25, unitPrice: 9, job: null, document: null, unit: { id: 'u2', name: 'Square Feet' }, costCode: { id: 'cc1' }, costType: { id: 'ct1' } },
+              { id: 'jobitem1', name: 'Length', unitCost: 99, unitPrice: 99, job: { id: 'job00000002' }, document: null, unit: null, costCode: { id: 'cc2' }, costType: { id: 'ct2' } }].filter(c => c.name === nm), sel.costItems); }
             if (sel.units) o.units = conn([{ id: 'u1', name: 'Each', isActive: true }, { id: 'u2', name: 'Square Feet', isActive: true }, { id: 'u3', name: 'Linear Feet', isActive: true }, { id: 'u4', name: 'Hours', isActive: true }], sel.units);
             out[k] = o;
-          } else if (k === 'job') {
-            const j = jobs.find(x => x.id === $.id); if (!j) { out[k] = null; continue; }
-            out[k] = { id: j.id, name: j.name, number: j.number, folders: ['Plans', 'Photos'], files: conn([{ id: 'file00000001', name: 'A-101 Floor Plan.pdf', type: 'application/pdf', size: pdf.length, folder: 'Plans', createdAt: '2026-11-20T15:00:00Z', url: `${base}/file/file00000001` }, ...log.files.filter(f => f.jobId === j.id)], sel.files || {}) };
+          } else if (k === 'job') { out[k] = jobView($.id, sel);
           } else if (k === 'createUploadRequest') { if ($.organizationId !== ORG) throw new Error('Insufficient permission to create an upload request'); const id = 'up' + (++n); out[k] = { createdUploadRequest: pick({ id, url: `${base}/upload/${id}`, method: 'PUT', headers: { 'content-type': $.type || 'application/pdf' } }, q.createUploadRequest.createdUploadRequest || {}) }; }
           else if (k === 'createFile') {
             if (!log.uploads[$.uploadRequestId]) throw new Error('A valid upload request ID is required to create a new file from an upload request');
@@ -106,6 +115,17 @@ export async function startMock({ key = 'test-key', pdf = Buffer.from('%PDF-1.4\
             const f = { id: 'file' + (++n), jobId: $.targetId, name: $.name, folder: $.folder || null, type: 'application/pdf', size: log.uploads[$.uploadRequestId].length, createdAt: new Date().toISOString(), description: $.description, bytes: log.uploads[$.uploadRequestId] };
             f.url = `${base}/file/${f.id}`; log.files.push(f); out[k] = { createdFile: pick(f, sel.createdFile || {}) };
           } else if (k === 'deleteFile') { const i = log.files.findIndex(f => f.id === $.id); if (i < 0) throw new Error("You don't have permission to delete this file"); log.deleted.push(log.files.splice(i, 1)[0]); out[k] = {}; }
+          else if (k === 'createPlan') {
+            const f = log.files.find(x => x.id === $.fileId && x.jobId === $.jobId); if (!f) throw new Error("You don't have permission to create a plan for this job with the provided file");
+            log.plans.push({ id: 'plan' + (++n), jobId: $.jobId, name: $.name, page: $.page, scale: $.scale ?? null, file: { id: f.id, name: f.name }, versions: [] });
+            out[k] = sel.job ? { job: jobView(sel.job.$.id, sel.job) } : {};
+          } else if (k === 'updatePlan') {
+            const p = log.plans.find(x => x.id === $.id), f = log.files.find(x => x.id === $.fileId); if (!p || !f) throw new Error("You don't have permission to update this plan");
+            p.versions.push(p.file.id); p.file = { id: f.id, name: f.name }; p.page = $.page; if ($.scale) p.scale = $.scale; out[k] = {};
+          }
+          else if (k === 'createPlanTask') { if (!log.plans.some(p => p.id === $.planId)) throw new Error(`Invalid plan ID ${$.planId} provided`); if (!log.tasks.some(t => t.id === $.taskId)) throw new Error('Invalid task'); const p = { id: 'pin' + (++n), ...$ }; log.pins.push(p); out[k] = { createdPlanTask: { id: p.id } }; }
+          else if (k === 'createDailyLog') { if (!jobs.some(j => j.id === $.jobId)) throw new Error("You don't have permission to create a daily log for this job or the job ID is incorrect"); for (const f of $.files || []) if (!log.uploads[f.uploadRequestId]) throw new Error('Invalid upload request'); const d = { id: 'log' + (++n), ...$ }; log.dailyLogs.push(d); out[k] = { createdDailyLog: { id: d.id } }; }
+          else if (k === 'createComment') { if (!jobs.some(j => j.id === $.targetId)) throw new Error('You do not have permission to create a comment'); const c = { id: 'cmt' + (++n), ...$ }; log.comments.push(c); out[k] = { createdComment: { id: c.id } }; }
           else if (k === 'createCostGroup') { if (!jobs.some(j => j.id === $.jobId)) throw new Error("You don't have permission to create a cost group"); const g = { id: 'grp' + (++n), ...$ }; log.groups.push(g); out[k] = { createdCostGroup: pick(g, sel.createdCostGroup || {}) }; }
           else if (k === 'createTask') { if (!jobs.some(j => j.id === $.targetId)) throw new Error('The task target provided does not exist'); const t = { id: 'task' + (++n), ...$ }; log.tasks.push(t); out[k] = { createdTask: pick(t, sel.createdTask || {}) }; }
         }

@@ -30,7 +30,7 @@ import { session, joinSession, leaveSession } from './collab';
 import { samplePdf, sampleSpec } from './sample';
 import { initUpdates } from './updates';
 import { initWhatsNew, showWhatsNew } from './whatsnew';
-import { initJobtread, renderJobtread, saveToJobtread, savesToJob, jobtreadShown } from './jobtreadui';
+import { initJobtread, renderJobtread, saveToJobtread, savesToJob, jobtreadShown, sendDocToJob, jobtreadLinked } from './jobtreadui';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -510,12 +510,16 @@ ui.onRegion = async (page, region) => {
 
 /* ---------- documents from markups ---------- */
 async function makeDoc(kind: string, markupId?: string) {
-  const m = markupId ? byId(markupId) : undefined;
+  const m = markupId ? byId(markupId) : undefined, toJob = jobtreadLinked();
   const v = await askForm(`New ${DOC_KINDS[kind]}`, [{ key: 'title', label: 'Title', value: m?.text?.split('\n')[0] || m?.subject || '' }, { key: 'to', label: 'To' }, { key: 'body', label: kind === 'RFI' ? 'Question' : 'Description', multiline: true, value: m?.text || '' },
-    ...(kind === 'COR' || kind === 'RFI' ? [{ key: 'cost', label: 'Cost impact' }, { key: 'sched', label: 'Schedule impact' }] : [])], 'Create PDF');
+    ...(kind === 'COR' || kind === 'RFI' ? [{ key: 'cost', label: 'Cost impact' }, { key: 'sched', label: 'Schedule impact' }] : []),
+    ...(toJob ? [{ key: 'dest', label: `Where to put it (this drawing is linked to ${state.jobtread!.jobName})`, options: ['The JobTread job\'s files', 'This computer', 'Both'] }] : [])], 'Create PDF');
   if (!v) return;
   const d = await createDocument({ kind, title: v.title, body: v.body, to: v.to, costImpact: v.cost, scheduleImpact: v.sched, markupId });
-  await bridge.save(d.bytes, d.fileName); toast(`${d.number} created`);
+  const dest = v.dest || 'This computer';
+  if (dest !== 'This computer' && !(await sendDocToJob(d.fileName, d.bytes)) && dest !== 'Both') await bridge.save(d.bytes, d.fileName); // could not reach JobTread: keep it locally instead
+  if (dest !== 'The JobTread job\'s files') await bridge.save(d.bytes, d.fileName);
+  toast(`${d.number} created`);
 }
 
 /* ---------- photos ---------- */

@@ -100,7 +100,8 @@ Pushes that do not change the version build the app but do not publish a release
 
 **JobTread**
 - Connect with a grant key; search jobs and open a job's PDF drawings in a tab linked to that job
-- Save (⌘S) on a linked drawing saves the marked-up PDF into the job's files
+- Save (⌘S) on a linked drawing saves the marked-up PDF into the job's Files, and optionally each sheet into Plans with versions
+- Price the takeoff from the JobTread catalog; to-dos pinned on plans with status read back; daily logs with photos; internal job notes
 - Send a one-off copy or a markup report to the job's files
 - Add takeoff quantities to the job budget as a new group, mapped to your JobTread units, cost code and cost type
 - Create JobTread to-dos from markups (punch items, RFIs, review comments), without duplicates
@@ -148,31 +149,23 @@ Claude works through the tools in `src/assistant.ts` (view pages, read and searc
 
 ### JobTread
 
-Bellbeam connects to [JobTread](https://www.jobtread.com) through JobTread's API.
-
-1. In JobTread, open your profile, choose **Grants** and create a grant. Copy the key; JobTread shows it only once, and it expires after three months without use.
-2. In Bellbeam, open the **JobTread** tab on the right, click **Connect to JobTread** and paste the key. On the Mac app the key is stored encrypted and is only ever used by the app's background process; the page never sees it again.
-3. Search for a job and click one of its PDFs to open it. The tab is now linked to that job. To link a drawing you opened from disk, pick the job and click **Link the open document to this job**. The link is saved with the document.
+Bellbeam connects to [JobTread](https://www.jobtread.com) through JobTread's API. **The full step-by-step guide is in [docs/JOBTREAD.md](docs/JOBTREAD.md)**, and in the app under JobTread tab → How to use this.
 
 ![JobTread tab](docs/jobtread.png)
 
-**Saving to the job.** On a linked drawing, **Save (⌘S)** saves into the job's files instead of to your Mac. This is the default for drawings opened from JobTread; for a drawing opened from disk, click **Save to JobTread…** in the JobTread tab once. The first save asks for the file name, the folder, and what later saves should do:
+In short: create a grant key in JobTread (profile → Grants), paste it into Bellbeam's JobTread tab, open a drawing from a job, and press ⌘S to save it back. From a linked drawing you can also:
 
-- **Replace my previous save** keeps one current marked-up copy on the job. JobTread cannot overwrite a file's contents, so Bellbeam uploads the new copy and then removes the copy it saved before.
-- **Keep every save as a separate version** adds `v2`, `v3`, … and removes nothing.
-
-After that, ⌘S saves without asking. The saved copy keeps its markups editable when you open it from JobTread again. The original drawing is never changed or removed, and **Save As** always makes a copy on your Mac. If you would rather ⌘S saved locally for a linked drawing, click **Save to this computer instead**.
-
-With a linked document you can also:
-
-| Action | What it creates in JobTread |
+| In Bellbeam | In JobTread |
 |---|---|
-| Send a one-off copy | A new file on the job, in the folder you choose. Editable (markups stay editable in Bellbeam) or flattened |
-| Send markup report | A new PDF report file on the job, built from the markups currently shown in the Markups list |
-| Add takeoff to the job budget | One new budget group containing an item per takeoff subject you tick, with quantity, unit, unit cost, cost code and cost type. Only measured and counted items are ticked by default |
-| Create to-dos from markups | One to-do per listed markup, with the sheet, text, status and comments in its description. Markups remember their to-do, so sending again does not duplicate |
+| Save (⌘S) | Marked-up PDF in the job's Files, optionally each sheet in Plans with its scale; later saves replace your previous save or are kept as versions, and add plan versions |
+| Price the takeoff from the catalog | Reads unit costs for takeoff items named like catalog items |
+| Add takeoff to the job budget | One new budget group, items linked to their catalog items |
+| Create to-dos from markups | One to-do per markup, pinned on the plan; status can be read back |
+| Add a daily log | Daily log with notes and field photos |
+| Post a note to the job | Internal message on the job |
+| Send a report, a one-off copy, or an RFI / change request / punch item | PDF in the job's Files |
 
-Every action shows what it will create and asks before sending. Bellbeam only adds to JobTread: it never edits existing files, budget items or tasks, and the only thing it ever removes is its own previous save of a drawing when you chose "Replace my previous save". If a budget group or to-do is not what you wanted, remove it in JobTread. What you can do depends on the permissions of the grant's user in JobTread.
+Bellbeam only adds to JobTread. It never edits or deletes what is already there, except to add a new version to a plan it saves and to remove its own previous save of a drawing when you chose "Replace my previous save".
 
 ### Claude Desktop
 
@@ -219,7 +212,7 @@ test/          end-to-end smoke test
 - No OCR, so text search, sheet links and spec reading need PDFs with real text; scanned sheets only work through Claude looking at the image.
 - Find similar and revision compare work on pixels. Symbols at odd angles or scales are missed, and revisions must be the same sheet size and not shifted.
 - Reordering, rotating, inserting or deleting pages cannot be undone with ⌘Z, works one page at a time, and clears sheet links (run Link sheets again). Documents are locked to one tab while a live session is running.
-- JobTread: saves and sends go one way. Changes made in JobTread do not flow back into Bellbeam, to-dos are not assigned to anyone, job search may be case-sensitive, and only the 100 newest PDFs of a job are listed. Daily logs, time entries and documents (estimates, invoices) are not covered.
+- JobTread: changes made in JobTread do not flow back, apart from to-do status and catalog prices on request. Catalog matching is by exact name, to-dos are unassigned, pin positions on plans are unverified, and only the 100 newest PDFs of a job are listed. Estimates, invoices, time entries and schedules are not covered.
 - The session relay has no accounts or access control; run it on a trusted network.
 - Field mode is a web app, not a native iOS app; there is no background sync while offline, only on-device autosave.
 - Custom stamps and preferences are stored per computer and do not sync.

@@ -305,15 +305,28 @@ try {
   assert.equal(await page.locator('.modal').count(), 0, 'no questions on later saves');
   assert.deepEqual([jtm.log.files.length, jtm.log.deleted.map(f => f.id)], [1, [save1]], 'the earlier Bellbeam copy was replaced, leaving one current file');
   assert.ok(jtm.log.files[0].bytes.length > 20000 && jtm.log.files[0].folder === 'Plans');
-  await page.click('#right [data-tab=jobtread]'); await page.click('[data-jt=save-opts]'); await page.selectOption('.modal select >> nth=1', 'Keep every save as a separate version'); await page.click('.modal .primary');
+  await page.click('#right [data-tab=jobtread]'); await page.click('[data-jt=save-opts]'); await page.selectOption('.modal select >> nth=2', 'Keep every save as a separate version'); await page.click('.modal .primary');
   await page.waitForFunction(() => /v3\.pdf/.test(document.querySelector('#toast')?.textContent || ''));
   assert.deepEqual([jtm.log.files.map(f => f.name), jtm.log.deleted.length], [['roundtrip (marked up).pdf', 'roundtrip (marked up) v3.pdf'], 1], 'with versions chosen, nothing is removed');
+  assert.equal(jtm.log.plans.length, 0, 'Plans are untouched unless chosen');
   const nSaved = await ev(() => __bb.state.markups.length), lastSave = jtm.log.files[1].id;
   await page.click('[data-jt=back]'); await page.click('[data-jt-job=job00000001]'); await page.waitForSelector(`[data-jt-file=${lastSave}]`); await page.click(`[data-jt-file=${lastSave}]`);
   await page.waitForFunction(() => __bb.state.fileName === 'roundtrip (marked up) v3.pdf');
   assert.deepEqual(await ev(() => [__bb.state.markups.length, __bb.state.jobtread.savedFileId, __bb.state.jobtread.savePolicy, __bb.state.dirty]), [nSaved, lastSave, 'versions', false], 'a save reopened from JobTread keeps its markups editable and knows it is the current copy');
   await page.locator('.tab.on [data-tab-x]').click(); await page.waitForFunction(() => __bb.state.fileName !== 'roundtrip (marked up) v3.pdf');
   if (await ev(() => __bb.state.fileName) !== keep.name) await page.locator('.tab').nth(tabsBefore - 1).click(); await page.waitForFunction(n => __bb.state.fileName === n, keep.name);
+  // Plans: with "Files and Plans", every sheet becomes a plan (named by sheet number, carrying its scale); saving again adds versions, not duplicates
+  await page.click('#right [data-tab=jobtread]'); await page.click('[data-jt=save-opts]');
+  await page.selectOption('.modal select >> nth=1', 'Files and Plans'); await page.selectOption('.modal select >> nth=2', 'Replace my previous save (one current copy)'); await page.click('.modal .primary');
+  await page.waitForFunction(() => /new plan\(s\)/.test(document.querySelector('#toast')?.textContent || ''));
+  const nPg = await ev(() => __bb.state.pages.length), pl = jtm.log.plans;
+  assert.equal(pl.length, nPg, 'one plan per sheet'); assert.equal(pl[0].name, 'A-101'); assert.ok(Math.abs(pl[0].scale - 59.055) < 0.01, `1/4" = 1'-0" is sent as JobTread's scale (${pl[0].scale})`);
+  assert.deepEqual(pl.map(p => p.page), Array.from({ length: nPg }, (_, i) => i + 1)); const firstPlanFile = pl[0].file.id;
+  await run('add_markups', { markups: [{ type: 'text', page: 1, points: [[900, 1040]], text: 'plan v2' }] }); await page.keyboard.press('ControlOrMeta+s');
+  await page.waitForFunction(() => /plan version\(s\)/.test(document.querySelector('#toast')?.textContent || ''));
+  assert.equal(jtm.log.plans.length, nPg, 'no duplicate plans on a second save'); assert.ok(pl[0].file.id !== firstPlanFile && pl[0].versions.includes(firstPlanFile), 'the plan now points at the new file and keeps the old one as a version');
+  assert.ok(jtm.log.files.some(f => f.id === pl[0].file.id) && jtm.log.deleted.some(f => f.id === firstPlanFile), 'the earlier copy was removed only after the plans moved to the new file');
+  console.log('save to Plans:', pl.map(p => p.name).join(', '));
   const origStillThere = await run('jobtread_list_files', { job_id: 'job00000001' }); assert.ok(origStillThere.files.some(f => f.id === 'file00000001'), 'the original drawing is untouched');
   console.log('save to JobTread: ok');
   await page.click('[data-jt=send-pdf]'); await page.selectOption('.modal select >> nth=0', 'Plans'); await page.click('.modal .primary');
@@ -334,7 +347,36 @@ try {
   assert.equal(jtm.log.tasks.length, 2); assert.ok(jtm.log.tasks.every(t => t.isToDo === true && t.notify === false && t.targetType === 'job' && /Sheet A-101|Page 1/.test(t.description)));
   assert.equal(await ev(() => __bb.state.markups.filter(m => m.jtTaskId).length), 2, 'markups remember their to-do');
   await page.click('[data-jt=send-todos]'); await page.waitForFunction(() => /already a JobTread to-do/.test(document.querySelector('#toast')?.textContent || '')); assert.equal(jtm.log.tasks.length, 2, 'no duplicate to-dos');
-  await page.fill('#l-q', '');
+  // the sheet is in the job's Plans, so each to-do was pinned on its plan where the markup is
+  const gf = await ev(() => __bb.state.markups.filter(m => m.jtTaskId).map(m => m.pts[0].map(Math.round)));
+  assert.equal(jtm.log.pins.length, 2); assert.ok(jtm.log.pins.every(p => p.planId === jtm.log.plans[0].id) && gf.some(g => Math.abs(g[0] - jtm.log.pins[0].x) < 2 && Math.abs(g[1] - jtm.log.pins[0].y) < 2), 'pins sit on the markups');
+  // to-do progress comes back from JobTread
+  jtm.log.tasks[0].progress = 1; await page.click('[data-jt=todo-status]'); await page.waitForFunction(() => /newly completed/.test(document.querySelector('#toast')?.textContent || ''));
+  assert.deepEqual(await ev(() => __bb.state.markups.filter(m => m.jtTaskId).map(m => m.status).sort()), ['Completed', 'Open'], 'a finished to-do marks its markup Completed');
+  // pricing from the catalog: an exact-name catalog item prices the takeoff and stays linked when sent to the budget; job-level items are not catalog items
+  await page.fill('#l-q', ''); await page.click('[data-jt=catalog]'); await page.waitForFunction(() => /priced from your JobTread catalog/.test(document.querySelector('#toast')?.textContent || ''));
+  assert.equal(await ev(() => __bb.state.costs.Area.price), 5.25); assert.equal(await ev(() => __bb.state.costs.Length?.price || 0), 0, 'a job\'s own item named Length is not treated as a catalog item');
+  await page.click('[data-jt=send-budget]'); await page.waitForSelector('.modal.xwide'); await page.click('.modal .primary'); await page.waitForFunction(k => document.querySelectorAll('.modal').length === 0 && k, true);
+  await page.waitForFunction(() => /to the job budget/.test(document.querySelector('#toast')?.textContent || ''));
+  const catLine = jtm.log.groups[1].lineItems.find(l => l.name === 'Area'); assert.deepEqual([catLine.organizationCostItemId, catLine.unitCost, catLine.unitPrice, catLine.unitId, catLine.costCodeId, catLine.costTypeId], ['cat1', 5.25, 9, 'u2', 'cc1', 'ct1'], 'catalog link, price, unit and codes carried into the budget');
+  // daily log and an internal note
+  await page.click('[data-jt=daily-log]'); await page.waitForSelector('.modal textarea'); await page.fill('.modal textarea', 'Rough-in inspection passed.'); await page.click('.modal .primary');
+  await page.waitForFunction(() => /Daily log added/.test(document.querySelector('#toast')?.textContent || ''));
+  assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(jtm.log.dailyLogs[0].date) && jtm.log.dailyLogs[0].notes === 'Rough-in inspection passed.' && jtm.log.dailyLogs[0].notify === false && jtm.log.dailyLogs[0].jobId === 'job00000001');
+  await page.click('[data-jt=note]'); await page.waitForSelector('.modal textarea'); await page.fill('.modal textarea', 'Owner asked about outlet heights.'); await page.click('.modal .primary');
+  await page.waitForFunction(() => /Note posted/.test(document.querySelector('#toast')?.textContent || ''));
+  const cm = jtm.log.comments[0]; assert.deepEqual([cm.targetType, cm.isVisibleToInternalRoles, cm.isVisibleToCustomerRoles, cm.isVisibleToVendorRoles, cm.isVisibleToAll], ['job', true, false, false, false], 'notes are posted for the internal team only');
+  // an RFI created from a markup can go straight into the job's files
+  await ev(() => { __bb.setTool('select'); }); const rfiM = await ev(() => __bb.state.markups.find(m => m.type === 'cloud').id);
+  await page.evaluate(id => { const s = __bb.state.selection; s.clear(); s.add(id); }, rfiM); await page.click('#right [data-tab=session]'); await page.click('#left [data-tab=tools]');
+  await page.locator('#viewport').click({ position: { x: 5, y: 5 } }); await ev(() => document.querySelector('.tab.on').click());
+  await page.evaluate(id => { const m = __bb.state.markups.find(x => x.id === id), el = document.querySelector(`.page svg [data-id="${id}"] path:nth-of-type(2)`); const r = el.getBoundingClientRect(); window.__pt = [r.left + 2, r.top + r.height / 2]; void m; }, rfiM);
+  const ptc = await ev(() => window.__pt); await page.mouse.click(ptc[0], ptc[1]); await page.waitForSelector('[data-doc=RFI]'); const filesBefore = jtm.log.files.length;
+  await page.click('[data-doc=RFI]'); await page.waitForSelector('.modal textarea'); assert.ok((await page.textContent('.modal')).includes("The JobTread job's files")); await page.click('.modal .primary');
+  await page.waitForFunction(() => /added to the files of/.test(document.querySelector('#toast')?.textContent || '') || /RFI-\d+ created/.test(document.querySelector('#toast')?.textContent || ''));
+  await page.waitForFunction(k => true, 0); assert.equal(jtm.log.files.length, filesBefore + 1); assert.ok(/^RFI-\d+/.test(jtm.log.files[jtm.log.files.length - 1].name), 'the RFI PDF is on the job');
+  await page.click('#right [data-tab=jobtread]');
+  console.log('JobTread extras: pins, status, catalog, daily log, note, RFI to job: ok');
   if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/jobtread.png` }); }
   await page.click('[data-jt=back]'); await page.click('[data-jt-job=job00000001]'); await page.waitForSelector('[data-jt-file=file00000001]');
   await page.click('[data-jt-file=file00000001]'); await page.waitForFunction(() => __bb.state.fileName === 'A-101 Floor Plan.pdf' && __bb.state.pages.length === 2);

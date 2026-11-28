@@ -126,3 +126,5 @@ body.field .find,body.field #b-eye,body.field #b-prefs{display:none}
 .wn-head{margin:0;font-size:14px}.wn-list{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:7px;font-size:13.5px;line-height:1.45;user-select:text;-webkit-user-select:text}
 
 button.icon{display:flex;align-items:center;padding:4px 7px}button.icon svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}button.icon .slash{display:none}button.icon.off{color:var(--accent);border-color:var(--accent)}button.icon.off .slash{display:inline}
+
+.howto{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:9px;font-size:13px;line-height:1.45;user-select:text;-webkit-user-select:text}
