@@ -20,5 +20,8 @@ contextBridge.exposeInMainWorld('bellbeam', {
   jtHasKey: () => ipcRenderer.invoke('jt:hasKey'),
   httpGet: url => ipcRenderer.invoke('http:get', url),
   httpSend: (url, method, headers, bytes) => ipcRenderer.invoke('http:send', { url, method, headers, bytes }),
+  screenshot: () => ipcRenderer.invoke('feedback:screenshot'),
+  system: () => ipcRenderer.invoke('feedback:system'),
+  postText: (url, body) => ipcRenderer.invoke('feedback:post', { url, body }),
   onOpenFile: fn => ipcRenderer.on('open-file', (_e, f) => fn(f)),
 });

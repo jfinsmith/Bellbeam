@@ -118,6 +118,7 @@ Pushes that do not change the version build the app but do not publish a release
 - Saved PDFs show markups in any viewer and stay editable in Bellbeam; flattened export
 - Work is autosaved on the device and can be resumed after a crash or restart; a warning appears before closing with unsaved changes
 - Recent files on the start screen and in File → Open Recent
+- Bug icon in the toolbar: report a bug or request a feature with a picture of the window attached (delivery setup: [docs/FEEDBACK.md](docs/FEEDBACK.md))
 - In-app updates from GitHub Releases, with a short "What's new" note after each update
 
 ## Build from source
@@ -191,11 +192,12 @@ The relay syncs sessions and also serves the app, so an iPad or iPhone on the sa
 npm run build && npm test
 ```
 
-`node test/smoke.mjs` drives the built app in Chromium: drawing and measuring, symbol search, Claude's tools, visual search, revision compare, costs, documents, PDF links, save/reopen, tabs, page reordering/rotation/insertion, combining documents, custom stamps, deep-zoom sharpness and memory release, find, snapping, legend, comments, reports, password-protected PDFs, markups on rotated sheets, the Claude chat loop with a scripted model, the JobTread flow against a test server that enforces JobTread's published schema, autosave recovery, a two-window live session and a touch-tablet punch item. `node test/whatsnew.mjs` checks the "What's new" writer against a stand-in for the Claude API. `node test/mcp.cjs` launches the desktop app and exercises the Claude Desktop connector, and `node test/update.cjs` runs the updater against a fake release server (popup, checksum rejection, download, swap, relaunch). All need `playwright`; the last two need a display (`xvfb-run -a npm test` on Linux).
+`node test/smoke.mjs` drives the built app in Chromium: drawing and measuring, symbol search, Claude's tools, visual search, revision compare, costs, documents, PDF links, save/reopen, tabs, page reordering/rotation/insertion, combining documents, custom stamps, deep-zoom sharpness and memory release, find, snapping, legend, comments, reports, password-protected PDFs, markups on rotated sheets, the Claude chat loop with a scripted model, the JobTread flow against a test server that enforces JobTread's published schema, autosave recovery, a two-window live session and a touch-tablet punch item. `node test/feedback.mjs` sends reports from the browser and desktop builds to the real `feedback/Code.gs` in a stand-in for Google Apps Script. `node test/whatsnew.mjs` checks the "What's new" writer against a stand-in for the Claude API. `node test/mcp.cjs` launches the desktop app and exercises the Claude Desktop connector, and `node test/update.cjs` runs the updater against a fake release server (popup, checksum rejection, download, swap, relaunch). All need `playwright`; the last two need a display (`xvfb-run -a npm test` on Linux).
 
 ## Layout
 
 ```
+feedback/      Google Apps Script that emails bug reports and feature requests to the maintainer
 electron/      desktop shell (window, menus, file dialogs, Claude API calls, Claude Desktop bridge, updater)
 mcp/           Claude Desktop connector
 server/        session relay

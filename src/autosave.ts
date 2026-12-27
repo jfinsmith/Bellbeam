@@ -12,6 +12,9 @@ const tx = async <T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
   const db = await open();
   return new Promise<T>((res, rej) => { const q = fn(db.transaction('kv', mode).objectStore('kv')); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
 };
+/** Small general-purpose storage in the same database (used by the feedback outbox). */
+export const kvGet = (key: string) => tx<any>('readonly', s => s.get(key));
+export const kvSet = (key: string, value: unknown) => tx('readwrite', s => s.put(value, key));
 const savedBytes = new Map<string, Uint8Array>();
 interface Entry { id: string; name: string; at: number; count: number; active?: boolean }
 

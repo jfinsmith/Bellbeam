@@ -57,7 +57,7 @@ function buildMenu() {
     { label: 'Edit', submenu: [m('Undo', 'undo'), m('Redo', 'redo'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' }, m('Find…', 'find', 'CmdOrCtrl+F')] },
     { label: 'View', submenu: [m('Zoom In', 'zoomIn'), m('Zoom Out', 'zoomOut'), m('Fit Page', 'fitPage'), m('Fit Width', 'fitWidth'), { type: 'separator' }, m('Field Mode', 'fieldMode', 'Shift+CmdOrCtrl+M'), m('Show or Hide Markups', 'toggleMarkups', 'Shift+CmdOrCtrl+H'), m('Toggle Left Sidebar', 'toggleLeft', 'CmdOrCtrl+['), m('Toggle Right Sidebar', 'toggleRight', 'CmdOrCtrl+]'), { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
     { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, m('Next Tab', 'nextTab', 'Ctrl+Tab'), m('Previous Tab', 'prevTab', 'Ctrl+Shift+Tab'), { type: 'separator' }, { role: 'close', accelerator: 'Shift+CmdOrCtrl+W' }] },
-    { label: 'Help', submenu: [m('Keyboard Shortcuts', 'help'), m("What's New", 'whatsNew'), ...(process.platform === 'darwin' ? [] : [{ label: 'Check for Updates…', click: () => updater.check(true) }])] },
+    { label: 'Help', submenu: [m('Keyboard Shortcuts', 'help'), m("What's New", 'whatsNew'), { type: 'separator' }, m('Report a Bug or Request a Feature…', 'feedback'), ...(process.platform === 'darwin' ? [] : [{ label: 'Check for Updates…', click: () => updater.check(true) }])] },
   ]));
 }
 
@@ -153,6 +153,14 @@ const webUrl = u => { const url = new URL(String(u)); if (url.protocol !== 'http
 ipcMain.handle('http:get', async (_e, url) => {
   try { const res = await net.fetch(webUrl(url)); if (!res.ok) return { error: `Download failed (${res.status})` }; return { bytes: new Uint8Array(await res.arrayBuffer()) }; } catch (e) { return { error: e.message }; }
 });
+/* Feedback: a picture of Bellbeam's own window (needs no screen-recording permission), and delivery to the feedback receiver */
+ipcMain.handle('feedback:screenshot', async () => {
+  let img = await win.webContents.capturePage(); if (img.isEmpty()) return '';
+  if (img.getSize().width > 1800) img = img.resize({ width: 1800, quality: 'best' });
+  return 'data:image/jpeg;base64,' + img.toJPEG(82).toString('base64');
+});
+ipcMain.handle('feedback:system', () => `${process.platform === 'darwin' ? 'macOS' : process.platform} ${process.getSystemVersion()} (${process.arch})`);
+ipcMain.handle('feedback:post', async (_e, { url, body }) => (await net.fetch(webUrl(url), { method: 'POST', headers: { 'content-type': 'text/plain;charset=utf-8' }, body: String(body), signal: AbortSignal.timeout(60000) })).text());
 ipcMain.handle('http:send', async (_e, { url, method, headers, bytes }) => {
   try {
     const m = String(method || 'PUT').toUpperCase(); if (m !== 'PUT' && m !== 'POST') throw new Error('Unsupported upload method');

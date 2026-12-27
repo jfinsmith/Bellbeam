@@ -30,6 +30,7 @@ import { session, joinSession, leaveSession } from './collab';
 import { samplePdf, sampleSpec } from './sample';
 import { initUpdates } from './updates';
 import { initWhatsNew, showWhatsNew } from './whatsnew';
+import { initFeedback, openFeedback, flushFeedback } from './feedback';
 import { initJobtread, renderJobtread, saveToJobtread, savesToJob, jobtreadShown, sendDocToJob, jobtreadLinked } from './jobtreadui';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -437,7 +438,7 @@ $('#tabbar').addEventListener('drop', e => { if (dragTab < 0) return; e.preventD
 $('#tabbar').addEventListener('dragend', () => { dragTab = -1; document.querySelectorAll('.tab.over').forEach(x => x.classList.remove('over')); });
 on('tabs', renderTabs); on('markups', () => { const el = document.querySelector('.tab.on'); if (el && state.dirty && !el.querySelector('i')) renderTabs(); });
 
-const menu: Record<string, () => void> = { open: doOpen, save: () => doSave(), saveAs: () => doSave(true), exportFlat: () => doExport('flat'), exportCsv: () => doExport('csv'), report: () => doExport('report'), print: () => doExport('print'), find: () => { $<HTMLInputElement>('#find').focus(); $<HTMLInputElement>('#find').select(); }, toggleMarkups: () => toggleMarkups(), fieldMode: () => toggleField(), prefs: () => prefs(), help: () => help(), whatsNew: () => showWhatsNew(), undo, redo,
+const menu: Record<string, () => void> = { open: doOpen, save: () => doSave(), saveAs: () => doSave(true), exportFlat: () => doExport('flat'), exportCsv: () => doExport('csv'), report: () => doExport('report'), print: () => doExport('print'), find: () => { $<HTMLInputElement>('#find').focus(); $<HTMLInputElement>('#find').select(); }, toggleMarkups: () => toggleMarkups(), fieldMode: () => toggleField(), prefs: () => prefs(), help: () => help(), whatsNew: () => showWhatsNew(), feedback: () => { openFeedback(); }, undo, redo,
   closeTab: () => doClose(), nextTab: () => { if (tabs.length > 1 && !locked()) switchTab((tabState.active + 1) % tabs.length); }, prevTab: () => { if (tabs.length > 1 && !locked()) switchTab((tabState.active - 1 + tabs.length) % tabs.length); },
   zoomIn: () => setZoom(state.zoom * 1.25), zoomOut: () => setZoom(state.zoom / 1.25), fitPage: () => fit('page'), fitWidth: () => fit('width') };
 bridge.onMenu(cmd => menu[cmd]?.());
@@ -732,6 +733,7 @@ window.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && (e.key
 Object.assign(menu, { toggleLeft: () => togglePanel('left'), toggleRight: () => togglePanel('right') });
 
 initUpdates(autosave);
+initFeedback();
 initJobtread({ load, listed: listedMarkups, locked });
 on('doc', renderJobtread); on('tabs', renderJobtread);
 
@@ -740,4 +742,4 @@ initInteractions(); renderTools(); renderSymbols(); renderProps(); renderList();
 if (localStorage.getItem('bb.field') || (!isDesktop && matchMedia('(pointer: coarse)').matches && innerWidth < 1100)) setField(true);
 $('#viewport').dataset.tool = 'select';
 // test / automation hook
-(window as any).__bb = { bridge, ask, resetChat, SYMBOLS, state, load, samplePdf, buildPdf, setTool, addReference, ui, tabs, tabState, switchTab, insertPdfs, movePage, rotatePage, deletePages, extractPages, combineTabs, loadStamps, saveStamp, runTool: (n: string, i: unknown) => import('./assistant').then(a => a.runTool(n, i)) };
+(window as any).__bb = { flushFeedback, bridge, ask, resetChat, SYMBOLS, state, load, samplePdf, buildPdf, setTool, addReference, ui, tabs, tabState, switchTab, insertPdfs, movePage, rotatePage, deletePages, extractPages, combineTabs, loadStamps, saveStamp, runTool: (n: string, i: unknown) => import('./assistant').then(a => a.runTool(n, i)) };
