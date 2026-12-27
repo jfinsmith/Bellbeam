@@ -2,6 +2,10 @@
 
 The section for the version in `package.json` becomes the release notes users see in the update popup.
 
+## 1.5.0
+- Report a bug or request a feature: click the bug icon in the toolbar (or Help → Report a Bug or Request a Feature…). Bellbeam takes a picture of its window, you choose Bug or Feature and describe it, and it goes straight to the developer. You can leave the picture out, and add your email if you want a reply.
+- Reports written without a connection are kept and sent later.
+
 ## 1.4.0
 More JobTread, plus a step-by-step guide (JobTread tab → How to use this)
 - Save to the job's Plans: choose "Files and Plans" when saving and each sheet becomes a plan, named by sheet number and carrying its scale. Saving again adds a new version to the same plans.

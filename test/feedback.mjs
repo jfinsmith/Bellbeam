@@ -29,7 +29,7 @@ export function startReceiver() {
 }
 const jpegSize = b => { for (let i = 2; i < b.length;) { const m = b[i + 1], len = b.readUInt16BE(i + 2); if (m >= 0xc0 && m <= 0xc3) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)]; i += 2 + len; } };
 
-const rx = await startReceiver(), vite = spawn('node', ['node_modules/vite/bin/vite.js', 'preview', '--port', '4331', '--strictPort'], { cwd: root, stdio: 'ignore' });
+const rx = await startReceiver(), vite = spawn('node', ['node_modules/vite/bin/vite.js', 'preview', '--port', '4331', '--strictPort', '--bypass-lock'], { cwd: root, stdio: 'ignore' });
 for (let i = 0; i < 60; i++) { try { await fetch('http://localhost:4331/'); break; } catch { await new Promise(r => setTimeout(r, 250)); } }
 let browser, app, failed = false;
 try {

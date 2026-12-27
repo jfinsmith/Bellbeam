@@ -29,7 +29,7 @@ try {
   let r = await run(api);
   assert.equal(r.json.by, 'haiku'); assert.equal(r.json.version, version); assert.equal(r.json.items.length, 2); assert.ok(r.json.headline.startsWith('This update fixes'));
   assert.equal(seen.url, '/v1/messages'); assert.equal(seen.key, 'test-key'); assert.equal(seen.body.model, 'claude-haiku-5-5');
-  assert.ok(seen.body.system.includes('never invent') && seen.body.messages[0].content.includes(`Bellbeam ${version}`) && seen.body.messages[0].content.includes('JobTread'), 'the changelog section is what Haiku is given');
+  assert.ok(seen.body.system.includes('never invent') && seen.body.messages[0].content.includes(`Bellbeam ${version}`) && seen.body.messages[0].content.includes(fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').split(`## ${version}\n`)[1].split('\n## ')[0].trim()), 'the changelog section is what Haiku is given');
   assert.ok(!('temperature' in seen.body) && !('budget_tokens' in (seen.body.thinking || {})), 'no parameters the model rejects');
   console.log('haiku reply accepted:', JSON.stringify(r.json.items));
   for (const [name, bad] of Object.entries({ 'no bullets': { text: 'Just a sentence.' }, 'markup': { text: 'Hi\n- <script>alert(1)</script>' }, 'too many': { text: 'H\n' + '- x\n'.repeat(9) }, 'cut off': { text: 'H\n- a', stop: 'max_tokens' }, 'refused': { text: '', stop: 'refusal' }, 'bad key': { status: 401 } })) {

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 const ROOM = 'smoke-' + Date.now().toString(36);
 const shots = process.env.SHOTS || '';
-const vite = spawn('npx', ['vite', 'preview', '--port', '4317', '--strictPort'], { stdio: 'ignore' });
+const vite = spawn('node', ['node_modules/vite/bin/vite.js', 'preview', '--port', '4317', '--strictPort', '--bypass-lock'], { stdio: 'ignore' });
 const relay = spawn('node', ['server/relay.mjs'], { stdio: 'ignore', env: { ...process.env, PORT: '8799' } });
 await new Promise(r => setTimeout(r, 2500));
 const browser = await chromium.launch();
